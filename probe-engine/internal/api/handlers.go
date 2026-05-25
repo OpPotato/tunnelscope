@@ -173,6 +173,14 @@ func convertScanConfigToProto(c types.ScanConfig) *pb.ScanConfig {
 	for _, p := range c.Probes {
 		probes = append(probes, string(p))
 	}
+	var externalProvidersEnabled *bool
+	if c.ExternalProvidersConfigured {
+		externalProvidersEnabled = &c.ExternalProvidersEnabled
+	}
+	var localFallbackEnabled *bool
+	if c.LocalFallbackConfigured {
+		localFallbackEnabled = &c.LocalFallbackEnabled
+	}
 	return &pb.ScanConfig{
 		Probes:                   probes,
 		IncludeBrowserTests:      c.IncludeBrowserTests,
@@ -180,8 +188,8 @@ func convertScanConfigToProto(c types.ScanConfig) *pb.ScanConfig {
 		ChromePath:               c.ChromePath,
 		IncludeWebkitTests:       c.IncludeWebKitTests,
 		DnsProvider:              c.DNSProvider,
-		ExternalProvidersEnabled: c.ExternalProvidersEnabled,
-		LocalFallbackEnabled:     c.LocalFallbackEnabled,
+		ExternalProvidersEnabled: externalProvidersEnabled,
+		LocalFallbackEnabled:     localFallbackEnabled,
 		ProbeTimeoutSeconds:      int32(c.ProbeTimeout / time.Second),
 		TotalTimeoutSeconds:      int32(c.TotalTimeout / time.Second),
 	}
@@ -199,16 +207,18 @@ func convertScanConfigFromProto(config *pb.ScanConfig) (types.ScanConfig, error)
 	}
 
 	scanConfig := types.ScanConfig{
-		Probes:                   make([]types.ProbeType, 0, len(config.GetProbes())),
-		IncludeBrowserTests:      config.GetIncludeBrowserTests(),
-		IncludeWebRTCTests:       config.GetIncludeWebrtcTests(),
-		ChromePath:               config.GetChromePath(),
-		DNSProvider:              config.GetDnsProvider(),
-		ExternalProvidersEnabled: config.GetExternalProvidersEnabled(),
-		LocalFallbackEnabled:     config.GetLocalFallbackEnabled(),
-		IncludeWebKitTests:       config.GetIncludeWebkitTests(),
-		ProbeTimeout:             time.Duration(config.GetProbeTimeoutSeconds()) * time.Second,
-		TotalTimeout:             time.Duration(config.GetTotalTimeoutSeconds()) * time.Second,
+		Probes:                      make([]types.ProbeType, 0, len(config.GetProbes())),
+		IncludeBrowserTests:         config.GetIncludeBrowserTests(),
+		IncludeWebRTCTests:          config.GetIncludeWebrtcTests(),
+		ChromePath:                  config.GetChromePath(),
+		DNSProvider:                 config.GetDnsProvider(),
+		ExternalProvidersEnabled:    config.GetExternalProvidersEnabled(),
+		ExternalProvidersConfigured: config.ExternalProvidersEnabled != nil,
+		LocalFallbackEnabled:        config.GetLocalFallbackEnabled(),
+		LocalFallbackConfigured:     config.LocalFallbackEnabled != nil,
+		IncludeWebKitTests:          config.GetIncludeWebkitTests(),
+		ProbeTimeout:                time.Duration(config.GetProbeTimeoutSeconds()) * time.Second,
+		TotalTimeout:                time.Duration(config.GetTotalTimeoutSeconds()) * time.Second,
 	}
 	for _, p := range config.GetProbes() {
 		scanConfig.Probes = append(scanConfig.Probes, types.ProbeType(p))

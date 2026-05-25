@@ -17,8 +17,8 @@ message ScanConfig {
   string chrome_path = 4;
   bool include_webkit_tests = 5;
   string dns_provider = 6;
-  bool external_providers_enabled = 7;
-  bool local_fallback_enabled = 8;
+  optional bool external_providers_enabled = 7;
+  optional bool local_fallback_enabled = 8;
   int32 probe_timeout_seconds = 9;
   int32 total_timeout_seconds = 10;
 }

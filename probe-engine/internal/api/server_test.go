@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	goproto "google.golang.org/protobuf/proto"
 )
 
 type fakeStartScanStream struct {
@@ -325,5 +326,38 @@ func TestStartScanRejectsNegativeTimeouts(t *testing.T) {
 	err = server.StartScan(&pb.ScanConfig{TotalTimeoutSeconds: -1}, &fakeStartScanStream{ctx: context.Background()})
 	if status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("total timeout error code = %v, want %v (err=%v)", status.Code(err), codes.InvalidArgument, err)
+	}
+}
+
+func TestConvertScanConfigFromProtoTracksProviderPresence(t *testing.T) {
+	absent, err := convertScanConfigFromProto(&pb.ScanConfig{})
+	if err != nil {
+		t.Fatalf("convert absent config: %v", err)
+	}
+	if absent.ExternalProvidersConfigured {
+		t.Fatal("absent external_providers_enabled marked configured")
+	}
+	if absent.LocalFallbackConfigured {
+		t.Fatal("absent local_fallback_enabled marked configured")
+	}
+
+	explicit, err := convertScanConfigFromProto(&pb.ScanConfig{
+		ExternalProvidersEnabled: goproto.Bool(false),
+		LocalFallbackEnabled:     goproto.Bool(false),
+	})
+	if err != nil {
+		t.Fatalf("convert explicit config: %v", err)
+	}
+	if !explicit.ExternalProvidersConfigured {
+		t.Fatal("explicit external_providers_enabled not marked configured")
+	}
+	if !explicit.LocalFallbackConfigured {
+		t.Fatal("explicit local_fallback_enabled not marked configured")
+	}
+	if explicit.ExternalProvidersEnabled {
+		t.Fatal("explicit external_providers_enabled=false converted to true")
+	}
+	if explicit.LocalFallbackEnabled {
+		t.Fatal("explicit local_fallback_enabled=false converted to true")
 	}
 }

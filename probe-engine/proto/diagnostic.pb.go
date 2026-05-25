@@ -29,8 +29,8 @@ type ScanConfig struct {
 	ChromePath               string                 `protobuf:"bytes,4,opt,name=chrome_path,json=chromePath,proto3" json:"chrome_path,omitempty"`
 	IncludeWebkitTests       bool                   `protobuf:"varint,5,opt,name=include_webkit_tests,json=includeWebkitTests,proto3" json:"include_webkit_tests,omitempty"`
 	DnsProvider              string                 `protobuf:"bytes,6,opt,name=dns_provider,json=dnsProvider,proto3" json:"dns_provider,omitempty"`
-	ExternalProvidersEnabled bool                   `protobuf:"varint,7,opt,name=external_providers_enabled,json=externalProvidersEnabled,proto3" json:"external_providers_enabled,omitempty"`
-	LocalFallbackEnabled     bool                   `protobuf:"varint,8,opt,name=local_fallback_enabled,json=localFallbackEnabled,proto3" json:"local_fallback_enabled,omitempty"`
+	ExternalProvidersEnabled *bool                  `protobuf:"varint,7,opt,name=external_providers_enabled,json=externalProvidersEnabled,proto3,oneof" json:"external_providers_enabled,omitempty"`
+	LocalFallbackEnabled     *bool                  `protobuf:"varint,8,opt,name=local_fallback_enabled,json=localFallbackEnabled,proto3,oneof" json:"local_fallback_enabled,omitempty"`
 	ProbeTimeoutSeconds      int32                  `protobuf:"varint,9,opt,name=probe_timeout_seconds,json=probeTimeoutSeconds,proto3" json:"probe_timeout_seconds,omitempty"`
 	TotalTimeoutSeconds      int32                  `protobuf:"varint,10,opt,name=total_timeout_seconds,json=totalTimeoutSeconds,proto3" json:"total_timeout_seconds,omitempty"`
 	unknownFields            protoimpl.UnknownFields
@@ -110,15 +110,15 @@ func (x *ScanConfig) GetDnsProvider() string {
 }
 
 func (x *ScanConfig) GetExternalProvidersEnabled() bool {
-	if x != nil {
-		return x.ExternalProvidersEnabled
+	if x != nil && x.ExternalProvidersEnabled != nil {
+		return *x.ExternalProvidersEnabled
 	}
 	return false
 }
 
 func (x *ScanConfig) GetLocalFallbackEnabled() bool {
-	if x != nil {
-		return x.LocalFallbackEnabled
+	if x != nil && x.LocalFallbackEnabled != nil {
+		return *x.LocalFallbackEnabled
 	}
 	return false
 }
@@ -890,7 +890,7 @@ var File_proto_diagnostic_proto protoreflect.FileDescriptor
 const file_proto_diagnostic_proto_rawDesc = "" +
 	"\n" +
 	"\x16proto/diagnostic.proto\x12\n" +
-	"diagnostic\"\xdc\x03\n" +
+	"diagnostic\"\xa0\x04\n" +
 	"\n" +
 	"ScanConfig\x12\x16\n" +
 	"\x06probes\x18\x01 \x03(\tR\x06probes\x122\n" +
@@ -899,12 +899,14 @@ const file_proto_diagnostic_proto_rawDesc = "" +
 	"\vchrome_path\x18\x04 \x01(\tR\n" +
 	"chromePath\x120\n" +
 	"\x14include_webkit_tests\x18\x05 \x01(\bR\x12includeWebkitTests\x12!\n" +
-	"\fdns_provider\x18\x06 \x01(\tR\vdnsProvider\x12<\n" +
-	"\x1aexternal_providers_enabled\x18\a \x01(\bR\x18externalProvidersEnabled\x124\n" +
-	"\x16local_fallback_enabled\x18\b \x01(\bR\x14localFallbackEnabled\x122\n" +
+	"\fdns_provider\x18\x06 \x01(\tR\vdnsProvider\x12A\n" +
+	"\x1aexternal_providers_enabled\x18\a \x01(\bH\x00R\x18externalProvidersEnabled\x88\x01\x01\x129\n" +
+	"\x16local_fallback_enabled\x18\b \x01(\bH\x01R\x14localFallbackEnabled\x88\x01\x01\x122\n" +
 	"\x15probe_timeout_seconds\x18\t \x01(\x05R\x13probeTimeoutSeconds\x122\n" +
 	"\x15total_timeout_seconds\x18\n" +
-	" \x01(\x05R\x13totalTimeoutSeconds\"\xbc\x02\n" +
+	" \x01(\x05R\x13totalTimeoutSecondsB\x1d\n" +
+	"\x1b_external_providers_enabledB\x19\n" +
+	"\x17_local_fallback_enabled\"\xbc\x02\n" +
 	"\tScanEvent\x12\x19\n" +
 	"\bprobe_id\x18\x01 \x01(\tR\aprobeId\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x16\n" +
@@ -1041,6 +1043,7 @@ func file_proto_diagnostic_proto_init() {
 	if File_proto_diagnostic_proto != nil {
 		return
 	}
+	file_proto_diagnostic_proto_msgTypes[0].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

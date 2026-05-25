@@ -131,21 +131,25 @@ type Summary struct {
 }
 
 type ScanConfig struct {
-	Probes                   []ProbeType   `json:"probes"`
-	IncludeBrowserTests      bool          `json:"include_browser_tests"`
-	IncludeWebRTCTests       bool          `json:"include_webrtc_tests"`
-	ChromePath               string        `json:"chrome_path"`
-	DNSProvider              string        `json:"dns_provider"`
-	ExternalProvidersEnabled bool          `json:"external_providers_enabled"`
-	LocalFallbackEnabled     bool          `json:"local_fallback_enabled"`
-	IncludeWebKitTests       bool          `json:"include_webkit_tests"`
-	ProbeTimeout             time.Duration `json:"probe_timeout_seconds"`
-	TotalTimeout             time.Duration `json:"total_timeout_seconds"`
+	Probes                      []ProbeType   `json:"probes"`
+	IncludeBrowserTests         bool          `json:"include_browser_tests"`
+	IncludeWebRTCTests          bool          `json:"include_webrtc_tests"`
+	ChromePath                  string        `json:"chrome_path"`
+	DNSProvider                 string        `json:"dns_provider"`
+	ExternalProvidersEnabled    bool          `json:"external_providers_enabled"`
+	LocalFallbackEnabled        bool          `json:"local_fallback_enabled"`
+	ExternalProvidersConfigured bool          `json:"-"`
+	LocalFallbackConfigured     bool          `json:"-"`
+	IncludeWebKitTests          bool          `json:"include_webkit_tests"`
+	ProbeTimeout                time.Duration `json:"probe_timeout_seconds"`
+	TotalTimeout                time.Duration `json:"total_timeout_seconds"`
 }
 
 func (c ScanConfig) WithDefaults() ScanConfig {
-	if !c.ExternalProvidersEnabled && !c.LocalFallbackEnabled {
+	if !c.ExternalProvidersConfigured {
 		c.ExternalProvidersEnabled = true
+	}
+	if !c.LocalFallbackConfigured {
 		c.LocalFallbackEnabled = true
 	}
 	return c
@@ -157,22 +161,31 @@ type scanConfigJSON struct {
 	IncludeWebRTCTests       bool        `json:"include_webrtc_tests"`
 	ChromePath               string      `json:"chrome_path"`
 	DNSProvider              string      `json:"dns_provider"`
-	ExternalProvidersEnabled bool        `json:"external_providers_enabled"`
-	LocalFallbackEnabled     bool        `json:"local_fallback_enabled"`
+	ExternalProvidersEnabled *bool       `json:"external_providers_enabled,omitempty"`
+	LocalFallbackEnabled     *bool       `json:"local_fallback_enabled,omitempty"`
 	IncludeWebKitTests       bool        `json:"include_webkit_tests"`
 	ProbeTimeoutSeconds      int64       `json:"probe_timeout_seconds"`
 	TotalTimeoutSeconds      int64       `json:"total_timeout_seconds"`
 }
 
 func (c ScanConfig) MarshalJSON() ([]byte, error) {
+	var externalProvidersEnabled *bool
+	if c.ExternalProvidersConfigured {
+		externalProvidersEnabled = &c.ExternalProvidersEnabled
+	}
+	var localFallbackEnabled *bool
+	if c.LocalFallbackConfigured {
+		localFallbackEnabled = &c.LocalFallbackEnabled
+	}
+
 	return json.Marshal(scanConfigJSON{
 		Probes:                   c.Probes,
 		IncludeBrowserTests:      c.IncludeBrowserTests,
 		IncludeWebRTCTests:       c.IncludeWebRTCTests,
 		ChromePath:               c.ChromePath,
 		DNSProvider:              c.DNSProvider,
-		ExternalProvidersEnabled: c.ExternalProvidersEnabled,
-		LocalFallbackEnabled:     c.LocalFallbackEnabled,
+		ExternalProvidersEnabled: externalProvidersEnabled,
+		LocalFallbackEnabled:     localFallbackEnabled,
 		IncludeWebKitTests:       c.IncludeWebKitTests,
 		ProbeTimeoutSeconds:      int64(c.ProbeTimeout / time.Second),
 		TotalTimeoutSeconds:      int64(c.TotalTimeout / time.Second),
@@ -190,8 +203,14 @@ func (c *ScanConfig) UnmarshalJSON(data []byte) error {
 	c.IncludeWebRTCTests = payload.IncludeWebRTCTests
 	c.ChromePath = payload.ChromePath
 	c.DNSProvider = payload.DNSProvider
-	c.ExternalProvidersEnabled = payload.ExternalProvidersEnabled
-	c.LocalFallbackEnabled = payload.LocalFallbackEnabled
+	c.ExternalProvidersConfigured = payload.ExternalProvidersEnabled != nil
+	if c.ExternalProvidersConfigured {
+		c.ExternalProvidersEnabled = *payload.ExternalProvidersEnabled
+	}
+	c.LocalFallbackConfigured = payload.LocalFallbackEnabled != nil
+	if c.LocalFallbackConfigured {
+		c.LocalFallbackEnabled = *payload.LocalFallbackEnabled
+	}
 	c.IncludeWebKitTests = payload.IncludeWebKitTests
 	c.ProbeTimeout = time.Duration(payload.ProbeTimeoutSeconds) * time.Second
 	c.TotalTimeout = time.Duration(payload.TotalTimeoutSeconds) * time.Second
