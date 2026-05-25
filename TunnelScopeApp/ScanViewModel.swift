@@ -1,79 +1,66 @@
 import SwiftUI
-import Combine
 
-class ScanViewModel: ObservableObject {
+@MainActor
+final class ScanViewModel: ObservableObject {
     @Published var isScanning = false
     @Published var progress: Double = 0
     @Published var currentReport: DiagnosticReport?
-    @Published var events: [ScanEvent] = []
     @Published var error: String?
 
-    private var cancellables = Set<AnyCancellable>()
     private let engineManager = ProbeEngineManager()
 
     func startScan() {
         isScanning = true
         progress = 0
-        events = []
         currentReport = nil
         error = nil
 
-        engineManager.startEngine()
+        Task {
+            let progressTask = Task {
+                var p: Double = 0
+                while p < 0.95 {
+                    if Task.isCancelled { break }
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    p += 0.1
+                    if p > 0.95 { p = 0.95 }
+                    self.progress = p
+                }
+            }
 
-        // Simulate progress for demo
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            self.progress = 1.0
-            self.isScanning = false
-            self.currentReport = self.generateMockReport()
+            let report = await engineManager.runScan()
+            progressTask.cancel()
+
+            if let report = report {
+                self.progress = 1.0
+                self.isScanning = false
+                self.currentReport = report
+            } else {
+                self.error = "Scan failed or produced no report. Is the probe-engine binary built and accessible?"
+                self.isScanning = false
+            }
         }
     }
 
     func stopScan() {
         isScanning = false
-        engineManager.stopEngine()
-    }
-
-    private func generateMockReport() -> DiagnosticReport {
-        return DiagnosticReport(
-            id: "mock-report-1",
-            timestamp: Date(),
-            summary: Summary(
-                overallRisk: "medium",
-                leakCount: 1,
-                mismatchCount: 2,
-                vpnLikely: true
-            ),
-            findings: [
-                Finding(
-                    id: "f-1",
-                    category: "dns_leak",
-                    severity: "warning",
-                    confidence: 0.75,
-                    title: "Potential DNS leak",
-                    explanation: "DNS queries may be bypassing the VPN tunnel",
-                    evidenceIds: ["ev-1"],
-                    correlatedIds: []
-                )
-            ]
-        )
     }
 }
 
-struct DiagnosticReport: Identifiable {
+struct DiagnosticReport: Identifiable, Codable {
     let id: String
     let timestamp: Date
     let summary: Summary
     let findings: [Finding]
 }
 
-struct Summary {
+struct Summary: Codable {
     let overallRisk: String
     let leakCount: Int
     let mismatchCount: Int
     let vpnLikely: Bool
 }
 
-struct Finding: Identifiable {
+struct Finding: Identifiable, Codable {
     let id: String
     let category: String
     let severity: String
