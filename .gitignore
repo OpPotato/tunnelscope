@@ -4,3 +4,5 @@ TunnelScopeApp/.build/
 *.xcodeproj/
 DerivedData/
 *.xcworkspace/
+
+.worktrees/
