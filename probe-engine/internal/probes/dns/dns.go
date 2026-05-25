@@ -14,39 +14,127 @@ import (
 
 const probeName = types.ProbeDNS
 
-type Probe struct{}
+type Probe struct {
+	providers []DNSLeakProvider
+}
 
-func NewProbe() *Probe {
-	return &Probe{}
+type ProbeOption func(*Probe)
+
+func NewProbe(opts ...ProbeOption) *Probe {
+	p := &Probe{}
+	for _, opt := range opts {
+		opt(p)
+	}
+	return p
+}
+
+func WithProviders(providers ...DNSLeakProvider) ProbeOption {
+	return func(p *Probe) {
+		p.providers = append([]DNSLeakProvider(nil), providers...)
+	}
 }
 
 func (p *Probe) Name() types.ProbeType {
 	return probeName
 }
 
-func (p *Probe) Run(ctx context.Context) (*types.Evidence, error) {
-	data := make(map[string]interface{})
-
-	// Get system resolvers via scutil
-	resolvers, err := p.discoverResolvers(ctx)
-	if err == nil {
-		data["system_resolvers"] = resolvers
-	}
-
-	// Query public resolver for A records
-	publicResults := p.queryPublicResolvers(ctx, "example.com")
-	if len(publicResults) > 0 {
-		data["public_resolver_results"] = publicResults
-	}
-
-	evidence := &types.Evidence{
-		ID:        fmt.Sprintf("%s-%d", probeName, time.Now().UnixNano()),
+func (p *Probe) Run(ctx context.Context) types.ProbeResult {
+	started := time.Now()
+	result := types.ProbeResult{
 		ProbeType: probeName,
-		Timestamp: time.Now(),
-		Data:      data,
+		StartedAt: started,
 	}
 
-	return evidence, nil
+	providers := p.providers
+	if len(providers) == 0 {
+		providers = []DNSLeakProvider{NewIPAPIProvider(), NewLocalProvider()}
+	}
+
+	warnings := make([]string, 0)
+	for i, provider := range providers {
+		obs, err := provider.Observe(ctx)
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("%s provider failed: %v", provider.Name(), err))
+			continue
+		}
+		if obs == nil {
+			warnings = append(warnings, fmt.Sprintf("%s provider returned no observation", provider.Name()))
+			continue
+		}
+
+		result.Status = types.ResultCompleted
+		if i > 0 || len(warnings) > 0 {
+			result.Status = types.ResultDegraded
+		}
+		result.Provider = obs.Provider
+		if result.Provider == "" {
+			result.Provider = provider.Name()
+		}
+		result.Evidence = []types.Evidence{observationEvidence(obs)}
+		result.Warnings = warnings
+		completeResult(&result, started)
+		return result
+	}
+
+	result.Status = types.ResultFailed
+	result.Warnings = warnings
+	if len(warnings) > 0 {
+		result.Error = warnings[len(warnings)-1]
+	} else {
+		result.Error = errProviderUnavailable.Error()
+	}
+	completeResult(&result, started)
+	return result
+}
+
+func observationEvidence(obs *DNSLeakObservation) types.Evidence {
+	provider := obs.Provider
+	if provider == "" {
+		provider = "unknown"
+	}
+
+	source := obs.Source
+	if source == "" {
+		source = types.SourceLocalHeuristic
+	}
+	observationLevel := obs.ObservationLevel
+	if observationLevel == "" {
+		observationLevel = types.ObservationNotTested
+	}
+
+	summary := fmt.Sprintf("DNS resolver observed via %s: %s", provider, strings.Join(obs.ResolverIPs, ", "))
+
+	data := map[string]interface{}{
+		"resolver_ips": obs.ResolverIPs,
+		"raw":          obs.Raw,
+		"test_id":      obs.TestID,
+	}
+	if obs.ConfidenceBasis != "" {
+		data["confidence_basis"] = obs.ConfidenceBasis
+	}
+	if len(obs.Caveats) > 0 {
+		data["caveats"] = obs.Caveats
+	}
+
+	return types.Evidence{
+		ID:               fmt.Sprintf("%s-%s-%d", probeName, provider, time.Now().UnixNano()),
+		ProbeType:        probeName,
+		Timestamp:        time.Now(),
+		Source:           source,
+		ObservationLevel: observationLevel,
+		Subject:          types.SubjectDNSResolver,
+		Summary:          summary,
+		Data:             data,
+		Metadata: map[string]string{
+			"provider": provider,
+		},
+	}
+}
+
+func completeResult(result *types.ProbeResult, started time.Time) {
+	completed := time.Now()
+	result.CompletedAt = completed
+	result.DurationMS = completed.Sub(started).Milliseconds()
 }
 
 func (p *Probe) discoverResolvers(ctx context.Context) ([]string, error) {
