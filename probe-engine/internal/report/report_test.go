@@ -89,3 +89,23 @@ func TestReportSummaryCounts(t *testing.T) {
 		t.Error("expected VPN likely to be true")
 	}
 }
+
+func TestRouteIssueDoesNotMakeVPNLikely(t *testing.T) {
+	summary := generateSummary([]types.Finding{
+		{Category: types.CategoryRouteIssue, Severity: types.SeverityWarning},
+	})
+
+	if summary.VPNLikely {
+		t.Fatal("route issue should not make VPN likely")
+	}
+}
+
+func TestVPNDetectedMakesVPNLikely(t *testing.T) {
+	summary := generateSummary([]types.Finding{
+		{Category: types.CategoryVPNDetected, Severity: types.SeverityInfo},
+	})
+
+	if !summary.VPNLikely {
+		t.Fatal("VPN detected finding should make VPN likely")
+	}
+}

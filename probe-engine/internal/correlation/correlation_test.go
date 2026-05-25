@@ -181,6 +181,71 @@ func TestWebRTCLeakWhenPublicCandidateDiffersFromExternalIP(t *testing.T) {
 	}
 }
 
+func TestWebRTCLeakConfidenceIgnoresUnrelatedEvidence(t *testing.T) {
+	baseEvidence := []types.Evidence{
+		{
+			ID:               "ip-1",
+			ProbeType:        types.ProbeIP,
+			Subject:          types.SubjectExternalIP,
+			ObservationLevel: types.ObservationNetworkSignal,
+			Data:             map[string]interface{}{"ip": "8.8.8.8"},
+		},
+		{
+			ID:               "rtc-1",
+			ProbeType:        types.ProbeWebRTC,
+			Subject:          types.SubjectWebRTCICE,
+			ObservationLevel: types.ObservationBrowserSignal,
+			Source:           types.SourceChrome,
+			Data:             map[string]interface{}{"public_candidate_ips": []string{"1.1.1.1"}},
+		},
+	}
+	baseFinding := requireWebRTCLeakFinding(t, NewEngine(nil).Correlate(baseEvidence))
+
+	withUnrelatedEvidence := append([]types.Evidence{}, baseEvidence...)
+	withUnrelatedEvidence = append(withUnrelatedEvidence,
+		types.Evidence{
+			ID:               "dns-1",
+			ProbeType:        types.ProbeDNS,
+			Subject:          types.SubjectDNSResolver,
+			ObservationLevel: types.ObservationConfirmedExternal,
+			Data:             map[string]interface{}{"resolver_ips": []string{"9.9.9.9"}},
+		},
+		types.Evidence{
+			ID:               "route-1",
+			ProbeType:        types.ProbeRoute,
+			Subject:          types.SubjectRoute,
+			ObservationLevel: types.ObservationNetworkSignal,
+			Data:             map[string]interface{}{"vpn_likely": false},
+		},
+		types.Evidence{
+			ID:               "browser-1",
+			ProbeType:        types.ProbeBrowser,
+			Subject:          types.SubjectBrowserFingerprint,
+			ObservationLevel: types.ObservationBrowserSignal,
+			Data:             map[string]interface{}{"timezone": "Europe/London"},
+		},
+	)
+	findingWithUnrelatedEvidence := requireWebRTCLeakFinding(t, NewEngine(nil).Correlate(withUnrelatedEvidence))
+
+	if findingWithUnrelatedEvidence.Confidence != baseFinding.Confidence {
+		t.Fatalf("confidence with unrelated evidence = %v, want %v", findingWithUnrelatedEvidence.Confidence, baseFinding.Confidence)
+	}
+	if findingWithUnrelatedEvidence.Severity != baseFinding.Severity {
+		t.Fatalf("severity with unrelated evidence = %q, want %q", findingWithUnrelatedEvidence.Severity, baseFinding.Severity)
+	}
+}
+
+func requireWebRTCLeakFinding(t *testing.T, findings []types.Finding) types.Finding {
+	t.Helper()
+	for _, finding := range findings {
+		if finding.Category == types.CategoryWebRTCLeak {
+			return finding
+		}
+	}
+	t.Fatalf("missing WebRTC leak finding in %#v", findings)
+	return types.Finding{}
+}
+
 func contains(slice []string, item string) bool {
 	for _, s := range slice {
 		if s == item {

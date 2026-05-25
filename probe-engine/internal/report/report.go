@@ -27,7 +27,7 @@ func generateSummary(findings []types.Finding) types.Summary {
 	var vpnLikely bool
 
 	for _, f := range findings {
-		if f.Category == types.CategoryVPNDetected || f.Category == types.CategoryRouteIssue {
+		if f.Category == types.CategoryVPNDetected {
 			vpnLikely = true
 		}
 

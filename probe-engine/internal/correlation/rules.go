@@ -47,7 +47,7 @@ func webRTCLeakFindings(evidence []types.Evidence) []types.Finding {
 		return nil
 	}
 
-	confidence := webRTCLeakConfidence(evidence)
+	confidence := webRTCLeakConfidence(evidenceForSubjects(evidence, types.SubjectExternalIP, types.SubjectWebRTCICE))
 	severity := types.SeverityWarning
 	if confidence >= 0.9 {
 		severity = types.SeverityCritical
@@ -228,6 +228,21 @@ func idsForSubjects(evidence []types.Evidence, subjects ...types.EvidenceSubject
 		}
 	}
 	return ids
+}
+
+func evidenceForSubjects(evidence []types.Evidence, subjects ...types.EvidenceSubject) []types.Evidence {
+	wanted := make(map[types.EvidenceSubject]struct{}, len(subjects))
+	for _, subject := range subjects {
+		wanted[subject] = struct{}{}
+	}
+
+	result := make([]types.Evidence, 0, len(evidence))
+	for _, ev := range evidence {
+		if _, ok := wanted[ev.Subject]; ok {
+			result = append(result, ev)
+		}
+	}
+	return result
 }
 
 func stringField(data map[string]interface{}, key string) string {
