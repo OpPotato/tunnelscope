@@ -75,6 +75,8 @@ func (r *Runner) Run(
 	config types.ScanConfig,
 	emit func(types.ScanEvent),
 ) (*types.DiagnosticReport, error) {
+	config = config.WithDefaults()
+
 	if emit == nil {
 		emit = func(types.ScanEvent) {}
 	}
@@ -146,6 +148,8 @@ func (r *Runner) Run(
 }
 
 func defaultProbeFactory(ctx context.Context, config types.ScanConfig, emit func(types.ScanEvent)) []Probe {
+	config = config.WithDefaults()
+
 	probes := []Probe{
 		newDefaultDNSProbe(config),
 		ip.NewProbe(ip.WithExternalProvidersEnabled(config.ExternalProvidersEnabled)),

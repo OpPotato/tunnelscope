@@ -191,6 +191,51 @@ func TestDefaultProbeFactoryDisablesExternalDNSAndIPProviders(t *testing.T) {
 	}
 }
 
+func TestDefaultProbeFactoryEnablesExternalProvidersByDefault(t *testing.T) {
+	probes := defaultProbeFactory(context.Background(), types.ScanConfig{}, nil)
+
+	var sawDNS bool
+	var sawIP bool
+	for _, probe := range probes {
+		switch probe.Name() {
+		case types.ProbeDNS:
+			sawDNS = true
+			if configured := probeBoolField(t, probe, "providersConfigured"); configured {
+				t.Fatal("dns providersConfigured = true, want default providers")
+			}
+		case types.ProbeIP:
+			sawIP = true
+			if enabled := probeBoolField(t, probe, "externalProvidersEnabled"); !enabled {
+				t.Fatal("ip probe externalProvidersEnabled = false, want default true")
+			}
+		}
+	}
+	if !sawDNS {
+		t.Fatal("expected default factory to include DNS probe")
+	}
+	if !sawIP {
+		t.Fatal("expected default factory to include IP probe")
+	}
+}
+
+func TestDefaultDNSProbeWithoutExternalOrFallbackSkips(t *testing.T) {
+	probe := newDefaultDNSProbe(types.ScanConfig{
+		ExternalProvidersEnabled: false,
+		LocalFallbackEnabled:     false,
+	})
+
+	result := probe.Run(context.Background())
+	if result.Status != types.ResultSkipped {
+		t.Fatalf("status = %q, want %q", result.Status, types.ResultSkipped)
+	}
+	if result.Error != "" {
+		t.Fatalf("error = %q, want empty skipped result error", result.Error)
+	}
+	if len(result.Warnings) == 0 || !strings.Contains(result.Warnings[0], "DNS providers disabled") {
+		t.Fatalf("warnings = %v, want disabled providers warning", result.Warnings)
+	}
+}
+
 func probeProviderTypeNames(t *testing.T, probe Probe, fieldName string) []string {
 	t.Helper()
 	field := reflect.ValueOf(probe).Elem().FieldByName(fieldName)

@@ -143,6 +143,14 @@ type ScanConfig struct {
 	TotalTimeout             time.Duration `json:"total_timeout_seconds"`
 }
 
+func (c ScanConfig) WithDefaults() ScanConfig {
+	if !c.ExternalProvidersEnabled && !c.LocalFallbackEnabled {
+		c.ExternalProvidersEnabled = true
+		c.LocalFallbackEnabled = true
+	}
+	return c
+}
+
 type scanConfigJSON struct {
 	Probes                   []ProbeType `json:"probes"`
 	IncludeBrowserTests      bool        `json:"include_browser_tests"`

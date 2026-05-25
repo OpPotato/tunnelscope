@@ -51,6 +51,12 @@ func (p *Probe) Run(ctx context.Context) types.ProbeResult {
 	if !p.providersConfigured {
 		providers = []DNSLeakProvider{NewIPAPIProvider(), NewLocalProvider()}
 	}
+	if len(providers) == 0 {
+		result.Status = types.ResultSkipped
+		result.Warnings = []string{"DNS providers disabled by scan configuration"}
+		completeResult(&result, started)
+		return result
+	}
 
 	warnings := make([]string, 0)
 	for i, provider := range providers {
