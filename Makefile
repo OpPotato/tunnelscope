@@ -7,7 +7,11 @@ test:
 	cd probe-engine && go test ./...
 
 proto:
-	cd probe-engine/proto && protoc --go_out=. --go-grpc_out=. diagnostic.proto
+	export PATH="$$PATH:$$(go env GOPATH)/bin" && \
+	cd probe-engine && \
+	protoc --go_out=. --go_opt=paths=source_relative \
+	       --go-grpc_out=. --go-grpc_opt=paths=source_relative \
+	       proto/diagnostic.proto
 
 clean:
 	rm -rf build/
