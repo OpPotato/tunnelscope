@@ -178,11 +178,11 @@ final class ScanViewModel: ObservableObject {
     }
 
     private func displayStatus(for event: Diagnostic_ScanEvent) -> String {
-        if !event.status.isEmpty {
-            return event.status
-        }
         if event.hasResult, !event.result.status.isEmpty {
             return event.result.status
+        }
+        if !event.status.isEmpty {
+            return event.status
         }
 
         switch event.eventType {

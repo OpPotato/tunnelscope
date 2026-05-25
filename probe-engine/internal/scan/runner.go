@@ -147,8 +147,8 @@ func (r *Runner) Run(
 
 func defaultProbeFactory(ctx context.Context, config types.ScanConfig, emit func(types.ScanEvent)) []Probe {
 	probes := []Probe{
-		dns.NewProbe(),
-		ip.NewProbe(),
+		newDefaultDNSProbe(config),
+		ip.NewProbe(ip.WithExternalProvidersEnabled(config.ExternalProvidersEnabled)),
 		route.NewProbe(),
 		quic.NewProbe(),
 	}
@@ -160,6 +160,21 @@ func defaultProbeFactory(ctx context.Context, config types.ScanConfig, emit func
 	}
 
 	return probes
+}
+
+func newDefaultDNSProbe(config types.ScanConfig) Probe {
+	if !config.ExternalProvidersEnabled {
+		if config.LocalFallbackEnabled {
+			return dns.NewProbe(dns.WithProviders(dns.NewLocalProvider()))
+		}
+		return dns.NewProbe(dns.WithProviders())
+	}
+
+	if !config.LocalFallbackEnabled {
+		return dns.NewProbe(dns.WithProviders(dns.NewIPAPIProvider()))
+	}
+
+	return dns.NewProbe()
 }
 
 func scanProbeSelected(probeType types.ProbeType, selected []types.ProbeType) bool {

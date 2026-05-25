@@ -15,7 +15,8 @@ import (
 const probeName = types.ProbeDNS
 
 type Probe struct {
-	providers []DNSLeakProvider
+	providers           []DNSLeakProvider
+	providersConfigured bool
 }
 
 type ProbeOption func(*Probe)
@@ -31,6 +32,7 @@ func NewProbe(opts ...ProbeOption) *Probe {
 func WithProviders(providers ...DNSLeakProvider) ProbeOption {
 	return func(p *Probe) {
 		p.providers = append([]DNSLeakProvider(nil), providers...)
+		p.providersConfigured = true
 	}
 }
 
@@ -46,7 +48,7 @@ func (p *Probe) Run(ctx context.Context) types.ProbeResult {
 	}
 
 	providers := p.providers
-	if len(providers) == 0 {
+	if !p.providersConfigured {
 		providers = []DNSLeakProvider{NewIPAPIProvider(), NewLocalProvider()}
 	}
 

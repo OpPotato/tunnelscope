@@ -2,6 +2,7 @@ package scan
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -151,6 +152,73 @@ func TestRunnerHonorsCallerCancellation(t *testing.T) {
 	if last.Status != types.StatusFailed {
 		t.Fatalf("cancelled status = %q, want %q", last.Status, types.StatusFailed)
 	}
+}
+
+func TestDefaultProbeFactoryDisablesExternalDNSAndIPProviders(t *testing.T) {
+	probes := defaultProbeFactory(context.Background(), types.ScanConfig{
+		ExternalProvidersEnabled: false,
+		LocalFallbackEnabled:     true,
+	}, nil)
+
+	var sawDNS bool
+	var sawIP bool
+	for _, probe := range probes {
+		switch probe.Name() {
+		case types.ProbeDNS:
+			sawDNS = true
+			providers := probeProviderTypeNames(t, probe, "providers")
+			if len(providers) != 1 {
+				t.Fatalf("dns provider count = %d (%v), want local provider only", len(providers), providers)
+			}
+			if !strings.Contains(providers[0], "LocalProvider") {
+				t.Fatalf("dns providers = %v, want local provider only", providers)
+			}
+			if strings.Contains(strings.Join(providers, ","), "IPAPIProvider") {
+				t.Fatalf("dns providers = %v, must not include IPAPIProvider", providers)
+			}
+		case types.ProbeIP:
+			sawIP = true
+			if enabled := probeBoolField(t, probe, "externalProvidersEnabled"); enabled {
+				t.Fatal("ip probe externalProvidersEnabled = true, want false")
+			}
+		}
+	}
+	if !sawDNS {
+		t.Fatal("expected default factory to include DNS probe")
+	}
+	if !sawIP {
+		t.Fatal("expected default factory to include IP probe")
+	}
+}
+
+func probeProviderTypeNames(t *testing.T, probe Probe, fieldName string) []string {
+	t.Helper()
+	field := reflect.ValueOf(probe).Elem().FieldByName(fieldName)
+	if !field.IsValid() {
+		t.Fatalf("probe %T has no field %q", probe, fieldName)
+	}
+
+	providers := make([]string, 0, field.Len())
+	for i := 0; i < field.Len(); i++ {
+		value := field.Index(i)
+		if value.Kind() == reflect.Interface && !value.IsNil() {
+			value = value.Elem()
+		}
+		providers = append(providers, value.Type().String())
+	}
+	return providers
+}
+
+func probeBoolField(t *testing.T, probe Probe, fieldName string) bool {
+	t.Helper()
+	field := reflect.ValueOf(probe).Elem().FieldByName(fieldName)
+	if !field.IsValid() {
+		t.Fatalf("probe %T has no field %q", probe, fieldName)
+	}
+	if field.Kind() != reflect.Bool {
+		t.Fatalf("probe %T field %q kind = %s, want bool", probe, fieldName, field.Kind())
+	}
+	return field.Bool()
 }
 
 func TestDefaultBrowserProbeSetupUsesProbeTimeout(t *testing.T) {

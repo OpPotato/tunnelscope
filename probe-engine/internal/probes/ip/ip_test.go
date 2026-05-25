@@ -98,6 +98,25 @@ func TestRunReturnsFailedWhenNoProviderSucceeds(t *testing.T) {
 	}
 }
 
+func TestRunSkipsWithoutHTTPRequestsWhenExternalProvidersDisabled(t *testing.T) {
+	p := NewProbe(WithExternalProvidersEnabled(false))
+	p.client.Transport = providerTransport(func(req *http.Request) (*http.Response, error) {
+		t.Fatalf("unexpected external provider request to %s", req.URL.String())
+		return nil, nil
+	})
+
+	result := p.Run(context.Background())
+	if result.Status != types.ResultSkipped {
+		t.Fatalf("status = %q, want %q", result.Status, types.ResultSkipped)
+	}
+	if len(result.Evidence) != 0 {
+		t.Fatalf("evidence count = %d, want 0", len(result.Evidence))
+	}
+	if len(result.Warnings) == 0 || !strings.Contains(result.Warnings[0], "external IP providers disabled") {
+		t.Fatalf("warnings = %v, want external provider disabled warning", result.Warnings)
+	}
+}
+
 type providerTransport func(*http.Request) (*http.Response, error)
 
 func (f providerTransport) RoundTrip(req *http.Request) (*http.Response, error) {

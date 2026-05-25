@@ -14,13 +14,27 @@ import (
 const probeName = types.ProbeIP
 
 type Probe struct {
-	client *http.Client
+	client                   *http.Client
+	externalProvidersEnabled bool
 }
 
-func NewProbe() *Probe {
-	return &Probe{
-		client: &http.Client{Timeout: 10 * time.Second},
+type ProbeOption func(*Probe)
+
+func WithExternalProvidersEnabled(enabled bool) ProbeOption {
+	return func(p *Probe) {
+		p.externalProvidersEnabled = enabled
 	}
+}
+
+func NewProbe(opts ...ProbeOption) *Probe {
+	p := &Probe{
+		client:                   &http.Client{Timeout: 10 * time.Second},
+		externalProvidersEnabled: true,
+	}
+	for _, opt := range opts {
+		opt(p)
+	}
+	return p
 }
 
 func (p *Probe) Name() types.ProbeType {
@@ -32,6 +46,13 @@ func (p *Probe) Run(ctx context.Context) types.ProbeResult {
 	result := types.ProbeResult{
 		ProbeType: probeName,
 		StartedAt: started,
+	}
+
+	if !p.externalProvidersEnabled {
+		result.Status = types.ResultSkipped
+		result.Warnings = []string{"external IP providers disabled by scan configuration"}
+		completeResult(&result, started)
+		return result
 	}
 
 	data := make(map[string]interface{})

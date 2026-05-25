@@ -27,7 +27,7 @@ struct ScanView: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Toggle("Use external DNS provider", isOn: $viewModel.externalProvidersEnabled)
+                Toggle("Use external diagnostic providers", isOn: $viewModel.externalProvidersEnabled)
                 Toggle("Run Chrome browser tests", isOn: $viewModel.includeBrowserTests)
                 Toggle("Run Chrome WebRTC tests", isOn: $viewModel.includeWebRTCTests)
 
