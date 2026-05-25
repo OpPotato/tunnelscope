@@ -52,6 +52,11 @@ func (p *Probe) Run(ctx context.Context) types.ProbeResult {
 
 	warnings := make([]string, 0)
 	for i, provider := range providers {
+		if provider == nil {
+			warnings = append(warnings, "nil dns leak provider ignored")
+			continue
+		}
+
 		obs, err := provider.Observe(ctx)
 		if err != nil {
 			warnings = append(warnings, fmt.Sprintf("%s provider failed: %v", provider.Name(), err))

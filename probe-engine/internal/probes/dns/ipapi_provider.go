@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -29,9 +30,8 @@ func WithIPAPIHost(host string) IPAPIOption {
 
 func NewIPAPIProvider(opts ...IPAPIOption) *IPAPIProvider {
 	p := &IPAPIProvider{
-		client:  &http.Client{Timeout: 10 * time.Second},
-		baseURL: "http://edns.ip-api.com/json",
-		host:    "",
+		client: &http.Client{Timeout: 10 * time.Second},
+		host:   "",
 	}
 	for _, opt := range opts {
 		opt(p)
@@ -47,10 +47,13 @@ func (p *IPAPIProvider) Observe(ctx context.Context) (*DNSLeakObservation, error
 		return nil, err
 	}
 
-	url := p.baseURL
 	host := p.host
 	if host == "" {
 		host = nonce + ".edns.ip-api.com"
+	}
+
+	url := p.baseURL
+	if url == "" {
 		url = "http://" + host + "/json"
 	}
 
@@ -96,20 +99,25 @@ func extractIPAPIResolverIPs(raw map[string]interface{}) []string {
 	var ips []string
 	add := func(v interface{}) {
 		s, ok := v.(string)
-		if !ok || s == "" || seen[s] || strings.Contains(s, ",") {
+		if !ok || s == "" || strings.Contains(s, ",") {
 			return
 		}
-		seen[s] = true
-		ips = append(ips, s)
+		addr, err := netip.ParseAddr(s)
+		if err != nil {
+			return
+		}
+		normalized := addr.String()
+		if seen[normalized] {
+			return
+		}
+		seen[normalized] = true
+		ips = append(ips, normalized)
 	}
 	if dnsObj, ok := raw["dns"].(map[string]interface{}); ok {
 		add(dnsObj["ip"])
 	}
 	if ednsObj, ok := raw["edns"].(map[string]interface{}); ok {
 		add(ednsObj["dns"])
-		if len(ips) == 0 {
-			add(ednsObj["ip"])
-		}
 	}
 	return ips
 }

@@ -102,3 +102,89 @@ func TestDNSProbeFallsBackToLocalProvider(t *testing.T) {
 		t.Fatal("expected fallback warning")
 	}
 }
+
+func TestIPAPIProviderRejectsEDNSOnlyResponse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"edns": map[string]interface{}{
+				"ip": "198.51.100.10",
+			},
+		})
+	}))
+	defer srv.Close()
+
+	provider := NewIPAPIProvider(WithIPAPIBaseURL(srv.URL), WithIPAPIHost("example.test"))
+	obs, err := provider.Observe(context.Background())
+	if err == nil {
+		t.Fatalf("expected provider unavailable error, got observation %+v", obs)
+	}
+}
+
+func TestIPAPIProviderRejectsMalformedDNSResolverIP(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"dns": map[string]interface{}{
+				"ip": "not-an-ip",
+			},
+		})
+	}))
+	defer srv.Close()
+
+	provider := NewIPAPIProvider(WithIPAPIBaseURL(srv.URL), WithIPAPIHost("example.test"))
+	obs, err := provider.Observe(context.Background())
+	if err == nil {
+		t.Fatalf("expected provider unavailable error, got observation %+v", obs)
+	}
+}
+
+func TestDNSProbeNilProviderDoesNotPanic(t *testing.T) {
+	p := NewProbe(WithProviders(nil))
+
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			t.Fatalf("Run panicked with nil provider: %v", recovered)
+		}
+	}()
+	result := p.Run(context.Background())
+	if result.Status != types.ResultFailed {
+		t.Fatalf("status = %q, want failed", result.Status)
+	}
+	if len(result.Warnings) == 0 {
+		t.Fatal("expected warning for nil provider")
+	}
+}
+
+func TestIPAPIProviderBaseURLUsesGeneratedEDNSHostByDefault(t *testing.T) {
+	var gotHost string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHost = r.Host
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"dns": map[string]interface{}{
+				"ip": "203.0.113.53",
+			},
+		})
+	}))
+	defer srv.Close()
+
+	provider := NewIPAPIProvider(WithIPAPIBaseURL(srv.URL))
+	if _, err := provider.Observe(context.Background()); err != nil {
+		t.Fatalf("observe: %v", err)
+	}
+	if !strings.HasSuffix(gotHost, ".edns.ip-api.com") {
+		t.Fatalf("host = %q, want generated edns ip-api host", gotHost)
+	}
+}
+
+func TestLocalProviderNoResolverIPsReturnsUnavailable(t *testing.T) {
+	provider := NewLocalProvider(
+		WithLocalResolverDiscovery(func(context.Context) ([]string, error) { return nil, nil }),
+		WithLocalPublicResolverQuery(func(context.Context, string) []map[string]interface{} {
+			return []map[string]interface{}{{"resolver": "8.8.8.8:53", "answers": []string{"93.184.216.34"}}}
+		}),
+	)
+
+	obs, err := provider.Observe(context.Background())
+	if err == nil {
+		t.Fatalf("expected provider unavailable error, got observation %+v", obs)
+	}
+}

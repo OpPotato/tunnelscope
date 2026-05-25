@@ -9,16 +9,45 @@ import (
 
 const localProviderName = "local"
 
-type LocalProvider struct{}
+type resolverDiscoveryFunc func(context.Context) ([]string, error)
+type publicResolverQueryFunc func(context.Context, string) []map[string]interface{}
 
-func NewLocalProvider() *LocalProvider { return &LocalProvider{} }
+type LocalProvider struct {
+	discoverResolvers    resolverDiscoveryFunc
+	queryPublicResolvers publicResolverQueryFunc
+}
+
+type LocalProviderOption func(*LocalProvider)
+
+func NewLocalProvider(opts ...LocalProviderOption) *LocalProvider {
+	probe := &Probe{}
+	p := &LocalProvider{
+		discoverResolvers:    probe.discoverResolvers,
+		queryPublicResolvers: probe.queryPublicResolvers,
+	}
+	for _, opt := range opts {
+		opt(p)
+	}
+	return p
+}
+
+func WithLocalResolverDiscovery(discover resolverDiscoveryFunc) LocalProviderOption {
+	return func(p *LocalProvider) {
+		p.discoverResolvers = discover
+	}
+}
+
+func WithLocalPublicResolverQuery(query publicResolverQueryFunc) LocalProviderOption {
+	return func(p *LocalProvider) {
+		p.queryPublicResolvers = query
+	}
+}
 
 func (p *LocalProvider) Name() string { return localProviderName }
 
 func (p *LocalProvider) Observe(ctx context.Context) (*DNSLeakObservation, error) {
-	probe := &Probe{}
-	resolverIPs, resolverErr := probe.discoverResolvers(ctx)
-	publicResults := probe.queryPublicResolvers(ctx, "example.com")
+	resolverIPs, resolverErr := p.discoverResolvers(ctx)
+	publicResults := p.queryPublicResolvers(ctx, "example.com")
 
 	raw := map[string]interface{}{
 		"system_resolvers":        resolverIPs,
@@ -28,7 +57,7 @@ func (p *LocalProvider) Observe(ctx context.Context) (*DNSLeakObservation, error
 		raw["system_resolver_error"] = resolverErr.Error()
 	}
 
-	if len(resolverIPs) == 0 && len(publicResults) == 0 {
+	if len(resolverIPs) == 0 {
 		if resolverErr != nil {
 			return nil, fmt.Errorf("%w: %v", errProviderUnavailable, resolverErr)
 		}
