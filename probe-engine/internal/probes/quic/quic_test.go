@@ -38,21 +38,29 @@ func TestRunReturnsProbeResultWithEvidence(t *testing.T) {
 	if len(result.Evidence) == 0 {
 		t.Fatal("expected evidence")
 	}
-	if result.Evidence[0].Source == "" {
-		t.Fatal("expected evidence source")
+	connectivity := result.Evidence[0]
+	if connectivity.Source != types.SourceSystem {
+		t.Fatalf("connectivity source = %q, want %q", connectivity.Source, types.SourceSystem)
 	}
-	if result.Evidence[0].Subject == "" {
-		t.Fatal("expected evidence subject")
+	if connectivity.Subject != types.SubjectQUICConnectivity {
+		t.Fatalf("connectivity subject = %q, want %q", connectivity.Subject, types.SubjectQUICConnectivity)
+	}
+	if connectivity.ObservationLevel != types.ObservationNetworkSignal {
+		t.Fatalf("connectivity observation = %q, want %q", connectivity.ObservationLevel, types.ObservationNetworkSignal)
 	}
 
 	if len(result.Evidence) < 2 {
 		t.Fatal("expected QUIC connectivity and path evidence")
 	}
-	if result.Evidence[1].Subject != types.SubjectQUICPath {
-		t.Fatalf("path subject = %q, want %q", result.Evidence[1].Subject, types.SubjectQUICPath)
+	path := result.Evidence[1]
+	if path.Source != types.SourceSystem {
+		t.Fatalf("path source = %q, want %q", path.Source, types.SourceSystem)
 	}
-	if result.Evidence[1].ObservationLevel != types.ObservationNotTested {
-		t.Fatalf("path observation = %q, want %q", result.Evidence[1].ObservationLevel, types.ObservationNotTested)
+	if path.Subject != types.SubjectQUICPath {
+		t.Fatalf("path subject = %q, want %q", path.Subject, types.SubjectQUICPath)
+	}
+	if path.ObservationLevel != types.ObservationNotTested {
+		t.Fatalf("path observation = %q, want %q", path.ObservationLevel, types.ObservationNotTested)
 	}
 	if dialer.tlsConfig == nil {
 		t.Fatal("expected TLS config")

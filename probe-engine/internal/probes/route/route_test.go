@@ -24,11 +24,15 @@ func TestRunReturnsProbeResultWithEvidence(t *testing.T) {
 	if len(result.Evidence) == 0 {
 		t.Fatal("expected evidence")
 	}
-	if result.Evidence[0].Source == "" {
-		t.Fatal("expected evidence source")
+	evidence := result.Evidence[0]
+	if evidence.Source != types.SourceSystem {
+		t.Fatalf("source = %q, want %q", evidence.Source, types.SourceSystem)
 	}
-	if result.Evidence[0].Subject == "" {
-		t.Fatal("expected evidence subject")
+	if evidence.Subject != types.SubjectRoute {
+		t.Fatalf("subject = %q, want %q", evidence.Subject, types.SubjectRoute)
+	}
+	if evidence.ObservationLevel != types.ObservationNetworkSignal {
+		t.Fatalf("observation = %q, want %q", evidence.ObservationLevel, types.ObservationNetworkSignal)
 	}
 }
 

@@ -40,11 +40,18 @@ func TestRunReturnsProbeResultWithEvidence(t *testing.T) {
 	if len(result.Evidence) == 0 {
 		t.Fatal("expected evidence")
 	}
-	if result.Evidence[0].Source == "" {
-		t.Fatal("expected evidence source")
+	evidence := result.Evidence[0]
+	if evidence.Source != types.SourceSystem {
+		t.Fatalf("source = %q, want %q", evidence.Source, types.SourceSystem)
 	}
-	if result.Evidence[0].Subject == "" {
-		t.Fatal("expected evidence subject")
+	if evidence.Subject != types.SubjectExternalIP {
+		t.Fatalf("subject = %q, want %q", evidence.Subject, types.SubjectExternalIP)
+	}
+	if evidence.ObservationLevel != types.ObservationNetworkSignal {
+		t.Fatalf("observation = %q, want %q", evidence.ObservationLevel, types.ObservationNetworkSignal)
+	}
+	if evidence.Metadata["sources"] != "ipinfo.io;ip-api.com" {
+		t.Fatalf("metadata sources = %q, want %q", evidence.Metadata["sources"], "ipinfo.io;ip-api.com")
 	}
 }
 
@@ -63,6 +70,31 @@ func TestRunReturnsDegradedWhenFallbackProviderSucceeds(t *testing.T) {
 	}
 	if len(result.Evidence) == 0 {
 		t.Fatal("expected evidence")
+	}
+	evidence := result.Evidence[0]
+	if evidence.Subject != types.SubjectExternalIP {
+		t.Fatalf("subject = %q, want %q", evidence.Subject, types.SubjectExternalIP)
+	}
+	if evidence.ObservationLevel != types.ObservationNetworkSignal {
+		t.Fatalf("observation = %q, want %q", evidence.ObservationLevel, types.ObservationNetworkSignal)
+	}
+}
+
+func TestRunReturnsFailedWhenNoProviderSucceeds(t *testing.T) {
+	p := NewProbe()
+	p.client.Transport = providerTransport(func(req *http.Request) (*http.Response, error) {
+		return jsonResponse(req, http.StatusBadGateway, `{"error":"provider unavailable"}`), nil
+	})
+
+	result := p.Run(context.Background())
+	if result.Status != types.ResultFailed {
+		t.Fatalf("status = %q error=%q, want %q", result.Status, result.Error, types.ResultFailed)
+	}
+	if result.Error == "" {
+		t.Fatal("expected error")
+	}
+	if len(result.Evidence) != 0 {
+		t.Fatalf("evidence count = %d, want 0", len(result.Evidence))
 	}
 }
 
