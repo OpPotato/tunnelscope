@@ -7,19 +7,24 @@ struct ProbeEngineManager {
         if let path = binaryPath {
             self.binaryPath = path
         } else {
+            // Resolve relative to this source file so it works regardless of CWD
+            let sourceDir = URL(fileURLWithPath: #file).deletingLastPathComponent()
+            let projectRoot = sourceDir.deletingLastPathComponent()
+            let fromSource = projectRoot.appendingPathComponent("build/probe-engine").path
+
             let candidates = [
-                Bundle.main.path(forResource: "probe-engine", ofType: nil),
-                "../build/probe-engine",
+                fromSource,
                 "../../build/probe-engine",
-                "./build/probe-engine",
+                Bundle.main.path(forResource: "probe-engine", ofType: nil),
             ]
+
             for candidate in candidates {
                 if let path = candidate, FileManager.default.fileExists(atPath: path) {
                     self.binaryPath = path
                     return
                 }
             }
-            self.binaryPath = "../build/probe-engine"
+            self.binaryPath = fromSource
         }
     }
 
