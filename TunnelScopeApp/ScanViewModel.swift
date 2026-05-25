@@ -69,4 +69,17 @@ struct Finding: Identifiable, Codable {
     let explanation: String
     let evidenceIds: [String]
     let correlatedIds: [String]
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        category = try container.decode(String.self, forKey: .category)
+        severity = try container.decode(String.self, forKey: .severity)
+        confidence = try container.decode(Double.self, forKey: .confidence)
+        title = try container.decode(String.self, forKey: .title)
+        explanation = try container.decode(String.self, forKey: .explanation)
+        evidenceIds = try container.decodeIfPresent([String].self, forKey: .evidenceIds) ?? []
+        // Handle null correlated_ids from Go
+        correlatedIds = try container.decodeIfPresent([String].self, forKey: .correlatedIds) ?? []
+    }
 }
