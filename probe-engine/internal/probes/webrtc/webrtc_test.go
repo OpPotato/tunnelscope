@@ -27,13 +27,13 @@ func TestProbeRunRequiresCollector(t *testing.T) {
 }
 
 func TestParseCandidateTypeAndIP(t *testing.T) {
-	raw := "candidate:842163049 1 udp 1677729535 203.0.113.77 53821 typ srflx raddr 10.0.0.5 rport 53821 generation 0 ufrag abc network-cost 999"
+	raw := "candidate:842163049 1 udp 1677729535 8.8.8.8 53821 typ srflx raddr 10.0.0.5 rport 53821 generation 0 ufrag abc network-cost 999"
 	c := parseICECandidate(raw)
 	if c.Type != "srflx" {
 		t.Fatalf("type = %q, want srflx", c.Type)
 	}
-	if c.IP != "203.0.113.77" {
-		t.Fatalf("ip = %q, want 203.0.113.77", c.IP)
+	if c.IP != "8.8.8.8" {
+		t.Fatalf("ip = %q, want 8.8.8.8", c.IP)
 	}
 	if c.IPClass != "public" {
 		t.Fatalf("ip class = %q, want public", c.IPClass)
@@ -51,6 +51,9 @@ func TestClassifyIPSpecialUseAddresses(t *testing.T) {
 		{name: "multicast", ip: "224.0.0.1", class: "private"},
 		{name: "rfc1918", ip: "10.0.0.1", class: "private"},
 		{name: "malformed", ip: "not-an-ip", class: "unknown"},
+		{name: "rfc5737_test_net_1", ip: "192.0.2.1", class: "private"},
+		{name: "rfc5737_test_net_2", ip: "198.51.100.1", class: "private"},
+		{name: "rfc5737_test_net_3", ip: "203.0.113.77", class: "private"},
 		{name: "public", ip: "8.8.8.8", class: "public"},
 	}
 
@@ -75,7 +78,7 @@ func TestWebRTCProbeEmitsICEEvidence(t *testing.T) {
 	collector := fakeWebRTCCollector{signals: map[string]interface{}{
 		"webrtc": map[string]interface{}{
 			"iceCandidates": []interface{}{
-				map[string]interface{}{"candidate": "candidate:1 1 udp 1 203.0.113.77 10000 typ srflx"},
+				map[string]interface{}{"candidate": "candidate:1 1 udp 1 8.8.8.8 10000 typ srflx"},
 			},
 		},
 	}}
@@ -91,6 +94,30 @@ func TestWebRTCProbeEmitsICEEvidence(t *testing.T) {
 	candidates, ok := ev.Data["candidates"].([]ICECandidate)
 	if !ok || len(candidates) != 1 {
 		t.Fatalf("expected parsed candidates, got %#v", ev.Data["candidates"])
+	}
+}
+
+func TestWebRTCProbeExcludesDocumentationRangesFromPublicCandidateIPs(t *testing.T) {
+	collector := fakeWebRTCCollector{signals: map[string]interface{}{
+		"webrtc": map[string]interface{}{
+			"iceCandidates": []interface{}{
+				map[string]interface{}{"candidate": "candidate:1 1 udp 1 192.0.2.1 10000 typ srflx"},
+				map[string]interface{}{"candidate": "candidate:2 1 udp 1 198.51.100.1 10001 typ srflx"},
+				map[string]interface{}{"candidate": "candidate:3 1 udp 1 203.0.113.77 10002 typ srflx"},
+			},
+		},
+	}}
+	p := NewProbe("http://127.0.0.1:9000/test.html", WithWebRTCCollector(collector))
+	result := p.Run(context.Background())
+	if result.Status != types.ResultCompleted {
+		t.Fatalf("status = %q error=%q", result.Status, result.Error)
+	}
+	publicIPs, ok := result.Evidence[0].Data["public_candidate_ips"].([]string)
+	if !ok {
+		t.Fatalf("public_candidate_ips = %#v", result.Evidence[0].Data["public_candidate_ips"])
+	}
+	if len(publicIPs) != 0 {
+		t.Fatalf("public_candidate_ips = %#v, want none", publicIPs)
 	}
 }
 

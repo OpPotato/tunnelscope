@@ -150,12 +150,26 @@ func isNonPublicIP(addr netip.Addr) bool {
 		addr.IsLinkLocalMulticast() ||
 		addr.IsUnspecified() ||
 		addr.IsMulticast() ||
-		isCGNAT(addr)
+		isCGNAT(addr) ||
+		isDocumentationRange(addr)
 }
 
 func isCGNAT(addr netip.Addr) bool {
 	prefix := netip.MustParsePrefix("100.64.0.0/10")
 	return addr.Is4() && prefix.Contains(addr)
+}
+
+func isDocumentationRange(addr netip.Addr) bool {
+	for _, prefix := range []netip.Prefix{
+		netip.MustParsePrefix("192.0.2.0/24"),
+		netip.MustParsePrefix("198.51.100.0/24"),
+		netip.MustParsePrefix("203.0.113.0/24"),
+	} {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 func extractICECandidateData(signals map[string]interface{}) ([]string, []string) {
