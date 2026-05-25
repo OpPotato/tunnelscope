@@ -1,7 +1,7 @@
-.PHONY: build test proto clean
+.PHONY: build test proto clean run
 
 build:
-	cd probe-engine && go build -o ../build/probe-engine ./cmd/server
+	./scripts/build.sh
 
 test:
 	cd probe-engine && go test ./...
@@ -15,3 +15,6 @@ proto:
 
 clean:
 	rm -rf build/
+
+run: build
+	./build/probe-engine
