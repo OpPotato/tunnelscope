@@ -9,6 +9,8 @@ import (
 	"github.com/tunnelscope/probe-engine/pkg/types"
 )
 
+const defaultProbeTimeout = 30 * time.Second
+
 type Scheduler struct {
 	probes  []Probe
 	handler ResultHandler
@@ -33,6 +35,7 @@ func (s *Scheduler) Run(ctx context.Context, config types.ScanConfig) error {
 		return fmt.Errorf("scheduler already running")
 	}
 	s.running = true
+	registered := append([]Probe(nil), s.probes...)
 	s.mu.Unlock()
 
 	defer func() {
@@ -41,71 +44,155 @@ func (s *Scheduler) Run(ctx context.Context, config types.ScanConfig) error {
 		s.mu.Unlock()
 	}()
 
+	selected := make([]Probe, 0, len(registered))
+	for _, probe := range registered {
+		if isProbeSelected(probe.Name(), config.Probes) {
+			selected = append(selected, probe)
+			continue
+		}
+		s.emit(types.ScanEvent{
+			EventType: types.EventProbeSkipped,
+			ProbeID:   probeEventID(probe.Name()),
+			Type:      probe.Name(),
+			Progress:  0,
+		})
+	}
+
+	if len(selected) == 0 {
+		return nil
+	}
+
+	probeTimeout := config.ProbeTimeout
+	if probeTimeout == 0 {
+		probeTimeout = defaultProbeTimeout
+	}
+
 	var wg sync.WaitGroup
-	probeCount := len(s.probes)
 	completed := 0
 	var completedMu sync.Mutex
 
-	for _, probe := range s.probes {
+	for _, probe := range selected {
 		wg.Add(1)
 		go func(p Probe) {
 			defer wg.Done()
 
-			if len(config.Probes) > 0 {
-				found := false
-				for _, pt := range config.Probes {
-					if pt == p.Name() {
-						found = true
-						break
-					}
-				}
-				if !found {
-					return
-				}
-			}
-
 			completedMu.Lock()
-			progress := float64(completed) / float64(probeCount)
+			progress := float64(completed) / float64(len(selected))
 			completedMu.Unlock()
 
-			s.handler(types.ScanEvent{
-				ProbeID:  fmt.Sprintf("%s-%d", p.Name(), time.Now().UnixNano()),
-				Type:     p.Name(),
-				Status:   types.StatusStarted,
-				Progress: progress,
-			})
-
-			probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			defer cancel()
-
-			evidence, err := p.Run(probeCtx)
-
-			completedMu.Lock()
-			completed++
-			progress = float64(completed) / float64(probeCount)
-			completedMu.Unlock()
-
-			if err != nil {
-				s.handler(types.ScanEvent{
-					ProbeID:  fmt.Sprintf("%s-%d", p.Name(), time.Now().UnixNano()),
-					Type:     p.Name(),
-					Status:   types.StatusFailed,
-					Error:    err.Error(),
-					Progress: progress,
-				})
+			if err := ctx.Err(); err != nil {
+				s.emitFailure(p.Name(), err, progress)
 				return
 			}
 
-			s.handler(types.ScanEvent{
-				ProbeID:  evidence.ID,
-				Type:     p.Name(),
-				Status:   types.StatusCompleted,
-				Evidence: evidence,
-				Progress: progress,
+			s.emit(types.ScanEvent{
+				EventType: types.EventProbeStarted,
+				ProbeID:   probeEventID(p.Name()),
+				Type:      p.Name(),
+				Status:    types.StatusStarted,
+				Progress:  progress,
 			})
+
+			probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+			defer cancel()
+
+			result := p.Run(probeCtx)
+			result.ProbeType = p.Name()
+
+			if err := probeCtx.Err(); err != nil && result.Status != types.ResultFailed {
+				result.Status = types.ResultFailed
+				result.Error = err.Error()
+			}
+			if result.Status == "" {
+				result.Status = types.ResultCompleted
+			}
+
+			completedMu.Lock()
+			completed++
+			progress = float64(completed) / float64(len(selected))
+			completedMu.Unlock()
+
+			s.emit(resultEvent(p.Name(), result, progress))
 		}(probe)
 	}
 
 	wg.Wait()
 	return nil
+}
+
+func (s *Scheduler) emit(ev types.ScanEvent) {
+	if s.handler != nil {
+		s.handler(ev)
+	}
+}
+
+func (s *Scheduler) emitFailure(probeType types.ProbeType, err error, progress float64) {
+	result := types.ProbeResult{
+		ProbeType: probeType,
+		Status:    types.ResultFailed,
+		Error:     err.Error(),
+	}
+	s.emit(resultEvent(probeType, result, progress))
+}
+
+func isProbeSelected(probeType types.ProbeType, selected []types.ProbeType) bool {
+	if len(selected) == 0 {
+		return true
+	}
+	for _, selectedType := range selected {
+		if selectedType == probeType {
+			return true
+		}
+	}
+	return false
+}
+
+func resultEvent(probeType types.ProbeType, result types.ProbeResult, progress float64) types.ScanEvent {
+	probeID := probeEventID(probeType)
+	var evidence *types.Evidence
+	if len(result.Evidence) > 0 {
+		evidence = &result.Evidence[0]
+		probeID = evidence.ID
+	}
+
+	return types.ScanEvent{
+		EventType: eventTypeForResult(result.Status),
+		ProbeID:   probeID,
+		Type:      probeType,
+		Status:    statusForResult(result.Status),
+		Evidence:  evidence,
+		Result:    &result,
+		Error:     result.Error,
+		Progress:  progress,
+	}
+}
+
+func eventTypeForResult(status types.ResultStatus) types.ScanEventType {
+	switch status {
+	case types.ResultCompleted:
+		return types.EventProbeCompleted
+	case types.ResultDegraded:
+		return types.EventProbeDegraded
+	case types.ResultSkipped:
+		return types.EventProbeSkipped
+	case types.ResultFailed:
+		return types.EventProbeFailed
+	default:
+		return types.EventProbeFailed
+	}
+}
+
+func statusForResult(status types.ResultStatus) types.ProbeStatus {
+	switch status {
+	case types.ResultCompleted, types.ResultDegraded:
+		return types.StatusCompleted
+	case types.ResultFailed:
+		return types.StatusFailed
+	default:
+		return ""
+	}
+}
+
+func probeEventID(probeType types.ProbeType) string {
+	return fmt.Sprintf("%s-%d", probeType, time.Now().UnixNano())
 }
