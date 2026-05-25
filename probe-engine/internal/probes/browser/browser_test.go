@@ -57,6 +57,9 @@ func TestProbeRunCollectsChromeSignals(t *testing.T) {
 	assertNonEmptySliceField(t, ev.Data, "languages")
 	assertNonNilField(t, ev.Data, "screen")
 	assertNonNilField(t, ev.Data, "webgl")
+	if _, ok := ev.Data["webrtc"]; ok {
+		t.Fatalf("browser evidence unexpectedly includes webrtc data: %#v", ev.Data["webrtc"])
+	}
 }
 
 func assertStringField(t *testing.T, data map[string]interface{}, field string) {

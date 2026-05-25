@@ -2,6 +2,7 @@ package webrtc
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/tunnelscope/probe-engine/pkg/types"
@@ -39,11 +40,34 @@ func TestParseCandidateTypeAndIP(t *testing.T) {
 	}
 }
 
+func TestClassifyIPSpecialUseAddresses(t *testing.T) {
+	tests := []struct {
+		name  string
+		ip    string
+		class string
+	}{
+		{name: "cgnat", ip: "100.64.0.1", class: "private"},
+		{name: "unspecified", ip: "0.0.0.0", class: "private"},
+		{name: "multicast", ip: "224.0.0.1", class: "private"},
+		{name: "rfc1918", ip: "10.0.0.1", class: "private"},
+		{name: "malformed", ip: "not-an-ip", class: "unknown"},
+		{name: "public", ip: "8.8.8.8", class: "public"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := classifyIP(tt.ip); got != tt.class {
+				t.Fatalf("classifyIP(%q) = %q, want %q", tt.ip, got, tt.class)
+			}
+		})
+	}
+}
+
 type fakeWebRTCCollector struct {
 	signals map[string]interface{}
 }
 
-func (c fakeWebRTCCollector) CollectSignals(ctx context.Context, url string) (map[string]interface{}, error) {
+func (c fakeWebRTCCollector) CollectWebRTCSignals(ctx context.Context, url string) (map[string]interface{}, error) {
 	return c.signals, nil
 }
 
@@ -67,5 +91,30 @@ func TestWebRTCProbeEmitsICEEvidence(t *testing.T) {
 	candidates, ok := ev.Data["candidates"].([]ICECandidate)
 	if !ok || len(candidates) != 1 {
 		t.Fatalf("expected parsed candidates, got %#v", ev.Data["candidates"])
+	}
+}
+
+func TestWebRTCProbeReportsICECollectionErrors(t *testing.T) {
+	collector := fakeWebRTCCollector{signals: map[string]interface{}{
+		"webrtc": map[string]interface{}{
+			"iceCandidates": []interface{}{
+				map[string]interface{}{"error": "permission denied"},
+			},
+		},
+	}}
+	p := NewProbe("http://127.0.0.1:9000/test.html", WithWebRTCCollector(collector))
+	result := p.Run(context.Background())
+	if result.Status != types.ResultDegraded {
+		t.Fatalf("status = %q error=%q, want degraded", result.Status, result.Error)
+	}
+	if !strings.Contains(result.Error, "permission denied") {
+		t.Fatalf("error = %q, want JS error", result.Error)
+	}
+	if len(result.Evidence) != 1 {
+		t.Fatalf("evidence = %d, want 1", len(result.Evidence))
+	}
+	errors, ok := result.Evidence[0].Data["collection_errors"].([]string)
+	if !ok || len(errors) != 1 || errors[0] != "permission denied" {
+		t.Fatalf("collection_errors = %#v", result.Evidence[0].Data["collection_errors"])
 	}
 }

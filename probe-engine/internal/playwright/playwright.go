@@ -122,6 +122,51 @@ func (m *Manager) LaunchBrowser(ctx context.Context, headless bool) (playwright.
 }
 
 func (m *Manager) CollectSignals(ctx context.Context, url string) (map[string]interface{}, error) {
+	signals, err := m.collectPageSignals(ctx, url, `(async () => {
+  if (typeof collectSignals === 'function') {
+    return await collectSignals();
+  }
+  return {
+    userAgent: navigator.userAgent,
+    language: navigator.language,
+    languages: Array.from(navigator.languages || []),
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    platform: navigator.platform,
+    screen: { width: screen.width, height: screen.height, colorDepth: screen.colorDepth, pixelRatio: window.devicePixelRatio },
+    webgl: (() => {
+      const canvas = document.createElement('canvas');
+      const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+      if (!gl) return null;
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      if (!ext) return null;
+      return { vendor: gl.getParameter(ext.UNMASKED_VENDOR_WEBGL), renderer: gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) };
+    })()
+  };
+})()`, "browser signals")
+	if err != nil {
+		return nil, err
+	}
+	signals["url"] = url
+	signals["collectedAt"] = time.Now().Unix()
+	return signals, nil
+}
+
+func (m *Manager) CollectWebRTCSignals(ctx context.Context, url string) (map[string]interface{}, error) {
+	signals, err := m.collectPageSignals(ctx, url, `(async () => {
+  if (typeof collectWebRTCSignals !== 'function') {
+    throw new Error('collectWebRTCSignals is not defined');
+  }
+  return await collectWebRTCSignals();
+})()`, "WebRTC signals")
+	if err != nil {
+		return nil, err
+	}
+	signals["url"] = url
+	signals["collectedAt"] = time.Now().Unix()
+	return signals, nil
+}
+
+func (m *Manager) collectPageSignals(ctx context.Context, url string, script string, description string) (map[string]interface{}, error) {
 	if m.browser == nil {
 		return nil, fmt.Errorf("browser not launched")
 	}
@@ -148,36 +193,14 @@ func (m *Manager) CollectSignals(ctx context.Context, url string) (map[string]in
 		return nil, err
 	}
 
-	raw, err := page.Evaluate(`(async () => {
-  if (typeof collectSignals === 'function') {
-    return await collectSignals();
-  }
-  return {
-    userAgent: navigator.userAgent,
-    language: navigator.language,
-    languages: Array.from(navigator.languages || []),
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    platform: navigator.platform,
-    screen: { width: screen.width, height: screen.height, colorDepth: screen.colorDepth, pixelRatio: window.devicePixelRatio },
-    webgl: (() => {
-      const canvas = document.createElement('canvas');
-      const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
-      if (!gl) return null;
-      const ext = gl.getExtension('WEBGL_debug_renderer_info');
-      if (!ext) return null;
-      return { vendor: gl.getParameter(ext.UNMASKED_VENDOR_WEBGL), renderer: gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) };
-    })()
-  };
-})()`)
+	raw, err := page.Evaluate(script)
 	if err != nil {
-		return nil, fmt.Errorf("failed to evaluate browser signals: %w", err)
+		return nil, fmt.Errorf("failed to evaluate %s: %w", description, err)
 	}
 	signals, ok := raw.(map[string]interface{})
 	if !ok {
-		return nil, fmt.Errorf("unexpected browser signal payload type %T", raw)
+		return nil, fmt.Errorf("unexpected %s payload type %T", description, raw)
 	}
-	signals["url"] = url
-	signals["collectedAt"] = time.Now().Unix()
 	return signals, nil
 }
 

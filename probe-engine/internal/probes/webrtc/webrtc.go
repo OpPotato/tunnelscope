@@ -20,7 +20,7 @@ type ICECandidate struct {
 }
 
 type WebRTCCollector interface {
-	CollectSignals(ctx context.Context, url string) (map[string]interface{}, error)
+	CollectWebRTCSignals(ctx context.Context, url string) (map[string]interface{}, error)
 }
 
 type ProbeOption func(*Probe)
@@ -63,7 +63,7 @@ func (p *Probe) Run(ctx context.Context) types.ProbeResult {
 		return result
 	}
 
-	signals, err := p.collector.CollectSignals(ctx, p.serverURL)
+	signals, err := p.collector.CollectWebRTCSignals(ctx, p.serverURL)
 	if err != nil {
 		result.Status = types.ResultFailed
 		result.Error = fmt.Sprintf("collect webrtc signals: %v", err)
@@ -72,7 +72,7 @@ func (p *Probe) Run(ctx context.Context) types.ProbeResult {
 	}
 	completed := time.Now()
 
-	rawCandidates := extractICECandidateStrings(signals)
+	rawCandidates, collectionErrors := extractICECandidateData(signals)
 	parsedCandidates := make([]ICECandidate, 0, len(rawCandidates))
 	publicCandidateIPs := make([]string, 0, len(rawCandidates))
 	seenPublicIPs := make(map[string]struct{})
@@ -93,12 +93,18 @@ func (p *Probe) Run(ctx context.Context) types.ProbeResult {
 		"raw_candidates":          rawCandidates,
 		"candidates":              parsedCandidates,
 		"public_candidate_ips":    publicCandidateIPs,
+		"collection_errors":       collectionErrors,
 		"collection_started_at":   started.UTC().Format(time.RFC3339Nano),
 		"collection_completed_at": completed.UTC().Format(time.RFC3339Nano),
 		"collection_duration_ms":  completed.Sub(started).Milliseconds(),
 	}
 
 	result.Status = types.ResultCompleted
+	if len(collectionErrors) > 0 {
+		result.Status = types.ResultDegraded
+		result.Error = fmt.Sprintf("webrtc ice collection errors: %s", strings.Join(collectionErrors, "; "))
+		result.Warnings = append(result.Warnings, collectionErrors...)
+	}
 	result.Evidence = []types.Evidence{webrtcICEEvidence(data)}
 	completeResult(&result, started)
 	return result
@@ -128,22 +134,41 @@ func classifyIP(raw string) string {
 	if err != nil {
 		return "unknown"
 	}
-	if addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() {
+	if isNonPublicIP(addr) {
 		return "private"
 	}
-	return "public"
+	if addr.IsGlobalUnicast() {
+		return "public"
+	}
+	return "unknown"
 }
 
-func extractICECandidateStrings(signals map[string]interface{}) []string {
+func isNonPublicIP(addr netip.Addr) bool {
+	return addr.IsLoopback() ||
+		addr.IsPrivate() ||
+		addr.IsLinkLocalUnicast() ||
+		addr.IsLinkLocalMulticast() ||
+		addr.IsUnspecified() ||
+		addr.IsMulticast() ||
+		isCGNAT(addr)
+}
+
+func isCGNAT(addr netip.Addr) bool {
+	prefix := netip.MustParsePrefix("100.64.0.0/10")
+	return addr.Is4() && prefix.Contains(addr)
+}
+
+func extractICECandidateData(signals map[string]interface{}) ([]string, []string) {
 	webrtcSignals, ok := signals["webrtc"].(map[string]interface{})
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	items, ok := webrtcSignals["iceCandidates"].([]interface{})
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	candidates := make([]string, 0, len(items))
+	errors := make([]string, 0)
 	for _, item := range items {
 		switch value := item.(type) {
 		case string:
@@ -151,12 +176,15 @@ func extractICECandidateStrings(signals map[string]interface{}) []string {
 				candidates = append(candidates, value)
 			}
 		case map[string]interface{}:
+			if message, ok := value["error"].(string); ok && message != "" {
+				errors = append(errors, message)
+			}
 			if raw, ok := value["candidate"].(string); ok && raw != "" {
 				candidates = append(candidates, raw)
 			}
 		}
 	}
-	return candidates
+	return candidates, errors
 }
 
 func extractSTUNServers(signals map[string]interface{}) []string {

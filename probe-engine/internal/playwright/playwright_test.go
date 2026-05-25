@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -67,5 +68,22 @@ func TestOperationTimeoutUsesDefaultWithoutDeadline(t *testing.T) {
 	timeout := operationTimeout(context.Background(), 30*time.Second)
 	if timeout != 30*time.Second {
 		t.Fatalf("timeout = %s, want 30s", timeout)
+	}
+}
+
+func TestStaticBrowserSignalsDoNotCollectWebRTC(t *testing.T) {
+	page, err := os.ReadFile(filepath.Join("..", "..", "..", "static", "test.html"))
+	if err != nil {
+		t.Fatalf("read test page: %v", err)
+	}
+	html := string(page)
+	collectSignalsStart := strings.Index(html, "async function collectSignals()")
+	collectWebRTCStart := strings.Index(html, "async function collectWebRTCSignals()")
+	if collectSignalsStart == -1 || collectWebRTCStart == -1 {
+		t.Fatalf("expected separate collectSignals and collectWebRTCSignals functions")
+	}
+	collectSignalsBody := html[collectSignalsStart:collectWebRTCStart]
+	if strings.Contains(collectSignalsBody, "collectICECandidates") || strings.Contains(collectSignalsBody, "signals.webrtc") {
+		t.Fatalf("collectSignals must stay browser-only and not collect WebRTC/STUN signals")
 	}
 }
