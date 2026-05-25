@@ -54,7 +54,7 @@ type Evidence struct {
 	ObservationLevel ObservationLevel       `json:"observation_level"`
 	Subject          EvidenceSubject        `json:"subject"`
 	Summary          string                 `json:"summary"`
-	Data             map[string]interface{} `json:"data"`
+	Data             map[string]interface{} `json:"data_json"`
 	Metadata         map[string]string      `json:"metadata"`
 }
 
@@ -136,12 +136,12 @@ type ScanConfig struct {
 	ExternalProvidersEnabled bool          `json:"external_providers_enabled"`
 	LocalFallbackEnabled     bool          `json:"local_fallback_enabled"`
 	IncludeWebKitTests       bool          `json:"include_webkit_tests"`
-	ProbeTimeout             time.Duration `json:"probe_timeout"`
-	TotalTimeout             time.Duration `json:"total_timeout"`
+	ProbeTimeout             time.Duration `json:"probe_timeout_seconds"`
+	TotalTimeout             time.Duration `json:"total_timeout_seconds"`
 }
 
 type DiagnosticReport struct {
-	ID              string        `json:"id"`
+	ID              string        `json:"report_id"`
 	Timestamp       time.Time     `json:"timestamp"`
 	Config          ScanConfig    `json:"config"`
 	Summary         Summary       `json:"summary"`
@@ -150,7 +150,7 @@ type DiagnosticReport struct {
 	ProbeResults    []ProbeResult `json:"probe_results"`
 	ObservedSignals []Evidence    `json:"observed_signals"`
 	Limitations     []string      `json:"limitations,omitempty"`
-	RawJSON         string        `json:"-"`
+	RawJSON         string        `json:"raw_json"`
 }
 
 type ProbeStatus string

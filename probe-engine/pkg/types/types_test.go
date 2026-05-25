@@ -124,3 +124,88 @@ func TestProbeResultSerializesStatusWarningsAndEvidence(t *testing.T) {
 		t.Fatalf("evidence = %d, want 1", len(decoded.Evidence))
 	}
 }
+
+func TestEvidenceJSONUsesV1DataJSONKey(t *testing.T) {
+	ev := Evidence{
+		ID:        "ev-data-json",
+		ProbeType: ProbeDNS,
+		Data: map[string]interface{}{
+			"resolver_ip": "203.0.113.10",
+		},
+	}
+
+	raw, err := json.Marshal(ev)
+	if err != nil {
+		t.Fatalf("marshal evidence: %v", err)
+	}
+
+	var payload map[string]interface{}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+
+	if _, ok := payload["data_json"]; !ok {
+		t.Fatalf("missing data_json key in %s", raw)
+	}
+	if _, ok := payload["data"]; ok {
+		t.Fatalf("unexpected legacy data key in %s", raw)
+	}
+}
+
+func TestDiagnosticReportJSONUsesV1ReportKeys(t *testing.T) {
+	report := DiagnosticReport{
+		ID:        "report-1",
+		Timestamp: time.Unix(20, 0).UTC(),
+		RawJSON:   `{"report_id":"report-1"}`,
+	}
+
+	raw, err := json.Marshal(report)
+	if err != nil {
+		t.Fatalf("marshal report: %v", err)
+	}
+
+	var payload map[string]interface{}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+
+	if got := payload["report_id"]; got != report.ID {
+		t.Fatalf("report_id = %v, want %q in %s", got, report.ID, raw)
+	}
+	if _, ok := payload["id"]; ok {
+		t.Fatalf("unexpected legacy id key in %s", raw)
+	}
+	if got := payload["raw_json"]; got != report.RawJSON {
+		t.Fatalf("raw_json = %v, want %q in %s", got, report.RawJSON, raw)
+	}
+}
+
+func TestScanConfigJSONUsesV1TimeoutKeys(t *testing.T) {
+	config := ScanConfig{
+		ProbeTimeout: time.Second,
+		TotalTimeout: 2 * time.Second,
+	}
+
+	raw, err := json.Marshal(config)
+	if err != nil {
+		t.Fatalf("marshal config: %v", err)
+	}
+
+	var payload map[string]interface{}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+
+	if _, ok := payload["probe_timeout_seconds"]; !ok {
+		t.Fatalf("missing probe_timeout_seconds key in %s", raw)
+	}
+	if _, ok := payload["total_timeout_seconds"]; !ok {
+		t.Fatalf("missing total_timeout_seconds key in %s", raw)
+	}
+	if _, ok := payload["probe_timeout"]; ok {
+		t.Fatalf("unexpected legacy probe_timeout key in %s", raw)
+	}
+	if _, ok := payload["total_timeout"]; ok {
+		t.Fatalf("unexpected legacy total_timeout key in %s", raw)
+	}
+}
