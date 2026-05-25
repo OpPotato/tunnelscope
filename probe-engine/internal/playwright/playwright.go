@@ -16,9 +16,10 @@ import (
 const probeName = types.ProbeBrowser
 
 type Manager struct {
-	pw         *playwright.Playwright
-	browser    playwright.Browser
-	ChromePath string
+	pw          *playwright.Playwright
+	browser     playwright.Browser
+	ChromePath  string
+	userDataDir string
 }
 
 func NewManager() *Manager {
@@ -60,11 +61,15 @@ func (m *Manager) Initialize(ctx context.Context) error {
 	}
 	m.pw = pw
 
-	chromePath, err := m.FindChrome()
-	if err != nil {
-		return err
+	if m.ChromePath == "" {
+		chromePath, err := m.FindChrome()
+		if err != nil {
+			_ = pw.Stop()
+			m.pw = nil
+			return err
+		}
+		m.ChromePath = chromePath
 	}
-	m.ChromePath = chromePath
 
 	return nil
 }
@@ -78,14 +83,18 @@ func (m *Manager) LaunchBrowser(ctx context.Context, headless bool) (playwright.
 	if err != nil {
 		return nil, fmt.Errorf("failed to create temp dir: %w", err)
 	}
+	m.userDataDir = userDataDir
 
 	browser, err := m.pw.Chromium.Launch(playwright.BrowserTypeLaunchOptions{
-		Headless: playwright.Bool(headless),
+		Headless:       playwright.Bool(headless),
+		ExecutablePath: playwright.String(m.ChromePath),
 		Args: []string{
 			fmt.Sprintf("--user-data-dir=%s", userDataDir),
 		},
 	})
 	if err != nil {
+		_ = os.RemoveAll(userDataDir)
+		m.userDataDir = ""
 		return nil, fmt.Errorf("failed to launch browser: %w", err)
 	}
 	m.browser = browser
@@ -95,6 +104,9 @@ func (m *Manager) LaunchBrowser(ctx context.Context, headless bool) (playwright.
 func (m *Manager) CollectSignals(ctx context.Context, url string) (map[string]interface{}, error) {
 	if m.browser == nil {
 		return nil, fmt.Errorf("browser not launched")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	page, err := m.browser.NewPage()
@@ -110,30 +122,49 @@ func (m *Manager) CollectSignals(ctx context.Context, url string) (map[string]in
 	if err != nil {
 		return nil, fmt.Errorf("failed to navigate: %w", err)
 	}
-
-	// Collect basic signals via JavaScript
-	userAgent, _ := page.Evaluate("navigator.userAgent")
-	language, _ := page.Evaluate("navigator.language")
-	screenWidth, _ := page.Evaluate("screen.width")
-	screenHeight, _ := page.Evaluate("screen.height")
-
-	signals := map[string]interface{}{
-		"userAgent":    userAgent,
-		"language":     language,
-		"screenWidth":  screenWidth,
-		"screenHeight": screenHeight,
-		"url":          url,
-		"collectedAt":  time.Now().Unix(),
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
+	raw, err := page.Evaluate(`(() => ({
+  userAgent: navigator.userAgent,
+  language: navigator.language,
+  languages: Array.from(navigator.languages || []),
+  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  platform: navigator.platform,
+  screen: { width: screen.width, height: screen.height, colorDepth: screen.colorDepth, pixelRatio: window.devicePixelRatio },
+  webgl: (() => {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+    if (!gl) return null;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    if (!ext) return null;
+    return { vendor: gl.getParameter(ext.UNMASKED_VENDOR_WEBGL), renderer: gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) };
+  })()
+}))`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to evaluate browser signals: %w", err)
+	}
+	signals, ok := raw.(map[string]interface{})
+	if !ok {
+		return nil, fmt.Errorf("unexpected browser signal payload type %T", raw)
+	}
+	signals["url"] = url
+	signals["collectedAt"] = time.Now().Unix()
 	return signals, nil
 }
 
 func (m *Manager) Shutdown() {
 	if m.browser != nil {
-		m.browser.Close()
+		_ = m.browser.Close()
+		m.browser = nil
 	}
 	if m.pw != nil {
-		m.pw.Stop()
+		_ = m.pw.Stop()
+		m.pw = nil
+	}
+	if m.userDataDir != "" {
+		_ = os.RemoveAll(m.userDataDir)
+		m.userDataDir = ""
 	}
 }

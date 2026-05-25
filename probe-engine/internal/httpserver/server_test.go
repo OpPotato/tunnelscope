@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -20,8 +21,11 @@ func TestServerHealthEndpoint(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	defer srv.Stop(context.Background())
+	if !strings.HasPrefix(addr, "http://") {
+		t.Fatalf("addr = %q, want http URL", addr)
+	}
 
-	resp, err := http.Get("http://" + addr + "/api/health")
+	resp, err := http.Get(addr + "/api/health")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -51,6 +55,9 @@ func TestServerCollectEndpoint(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	defer srv.Stop(context.Background())
+	if !strings.HasPrefix(addr, "http://") {
+		t.Fatalf("addr = %q, want http URL", addr)
+	}
 
 	payload := map[string]interface{}{
 		"userAgent": "Mozilla/5.0",
@@ -62,7 +69,7 @@ func TestServerCollectEndpoint(t *testing.T) {
 	}
 
 	body, _ := json.Marshal(payload)
-	resp, err := http.Post("http://"+addr+"/api/collect", "application/json", bytes.NewReader(body))
+	resp, err := http.Post(addr+"/api/collect", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

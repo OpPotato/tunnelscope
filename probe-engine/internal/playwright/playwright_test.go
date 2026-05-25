@@ -2,6 +2,7 @@ package playwright
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -33,4 +34,20 @@ func TestManagerInitialization(t *testing.T) {
 		t.Skipf("Playwright initialization failed: %v", err)
 	}
 	defer m.Shutdown()
+}
+
+func TestShutdownRemovesUserDataDir(t *testing.T) {
+	dir := t.TempDir()
+	profileDir := filepath.Join(dir, "chrome-profile")
+	if err := os.Mkdir(profileDir, 0o755); err != nil {
+		t.Fatalf("mkdir profile: %v", err)
+	}
+
+	m := NewManager()
+	m.userDataDir = profileDir
+	m.Shutdown()
+
+	if _, err := os.Stat(profileDir); !os.IsNotExist(err) {
+		t.Fatalf("profile dir still exists or stat error = %v", err)
+	}
 }

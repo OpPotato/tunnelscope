@@ -14,25 +14,36 @@ func TestProbeName(t *testing.T) {
 	}
 }
 
-func TestProbeRun(t *testing.T) {
-	p := NewProbe("http://127.0.0.1:9000/test.html")
-	ctx := context.Background()
-	evidence, err := p.Run(ctx)
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
+type fakeSignalCollector struct{}
+
+func (fakeSignalCollector) CollectSignals(ctx context.Context, url string) (map[string]interface{}, error) {
+	return map[string]interface{}{
+		"userAgent": "Mozilla/5.0 Test Chrome",
+		"language":  "en-GB",
+		"languages": []interface{}{"en-GB", "en"},
+		"timezone":  "Europe/London",
+		"platform":  "MacIntel",
+		"screen":    map[string]interface{}{"width": 1440, "height": 900},
+	}, nil
+}
+
+func TestProbeRunCollectsChromeSignals(t *testing.T) {
+	p := NewProbe("http://127.0.0.1:9000/test.html", WithSignalCollector(fakeSignalCollector{}))
+	result := p.Run(context.Background())
+	if result.Status != types.ResultCompleted {
+		t.Fatalf("status = %q error=%q", result.Status, result.Error)
 	}
-	if evidence.ProbeType != types.ProbeBrowser {
-		t.Errorf("expected probe type %s, got %s", types.ProbeBrowser, evidence.ProbeType)
+	if len(result.Evidence) != 1 {
+		t.Fatalf("evidence = %d, want 1", len(result.Evidence))
 	}
-	if evidence.Data["test_page_url"] != "http://127.0.0.1:9000/test.html" {
-		t.Errorf("expected test page URL, got %v", evidence.Data["test_page_url"])
+	ev := result.Evidence[0]
+	if ev.Source != types.SourceChrome {
+		t.Fatalf("source = %q, want chrome", ev.Source)
 	}
-	
-	signals, ok := evidence.Data["signals_collected"].([]string)
-	if !ok {
-		t.Fatal("expected signals_collected to be []string")
+	if ev.Subject != types.SubjectBrowserFingerprint {
+		t.Fatalf("subject = %q", ev.Subject)
 	}
-	if len(signals) == 0 {
-		t.Error("expected non-empty signals list")
+	if ev.Data["userAgent"] == "" {
+		t.Fatal("expected userAgent")
 	}
 }

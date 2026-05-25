@@ -58,7 +58,7 @@ func (s *Server) Start(addr string) (string, error) {
 		}
 	}()
 
-	return listener.Addr().String(), nil
+	return "http://" + listener.Addr().String(), nil
 }
 
 func (s *Server) Stop(ctx context.Context) error {
