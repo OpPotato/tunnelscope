@@ -30,24 +30,12 @@ func DefaultRules() []Rule {
 }
 
 func webRTCLeakFindings(evidence []types.Evidence) []types.Finding {
-	external := externalIPs(evidence)
-	candidates := publicWebRTCIps(evidence)
-	if len(external) == 0 || len(candidates) == 0 {
+	comparison := supportingWebRTCComparison(evidence)
+	if len(comparison.externalIPs) == 0 || len(comparison.differingCandidateIPs) == 0 {
 		return nil
 	}
 
-	externalSet := setFrom(external)
-	differing := make([]string, 0, len(candidates))
-	for _, candidate := range candidates {
-		if _, ok := externalSet[candidate]; !ok {
-			differing = append(differing, candidate)
-		}
-	}
-	if len(differing) == 0 {
-		return nil
-	}
-
-	confidence := webRTCLeakConfidence(evidenceForSubjects(evidence, types.SubjectExternalIP, types.SubjectWebRTCICE))
+	confidence := webRTCLeakConfidence(comparison.evidence)
 	severity := types.SeverityWarning
 	if confidence >= 0.9 {
 		severity = types.SeverityCritical
@@ -59,8 +47,8 @@ func webRTCLeakFindings(evidence []types.Evidence) []types.Finding {
 		Severity:        severity,
 		Confidence:      confidence,
 		Title:           "WebRTC public candidate differs from external IP",
-		Explanation:     fmt.Sprintf("WebRTC exposed public candidate IP(s) %s while external IP evidence observed %s.", joinStrings(differing), joinStrings(external)),
-		EvidenceIDs:     idsForSubjects(evidence, types.SubjectExternalIP, types.SubjectWebRTCICE),
+		Explanation:     fmt.Sprintf("WebRTC exposed public candidate IP(s) %s while external IP evidence observed %s.", joinStrings(comparison.differingCandidateIPs), joinStrings(comparison.externalIPs)),
+		EvidenceIDs:     idsForEvidence(comparison.evidence),
 		ConfidenceBasis: "Compares browser-observed WebRTC public ICE candidates with network-observed external IP evidence; a differing public candidate is an explicit cross-signal mismatch.",
 	}}
 }
@@ -128,15 +116,7 @@ func vpnDetectedFindings(evidence []types.Evidence) []types.Finding {
 func externalIPs(evidence []types.Evidence) []string {
 	values := make([]string, 0)
 	for _, ev := range evidence {
-		if ev.ObservationLevel == types.ObservationNotTested {
-			continue
-		}
-		if ev.ProbeType != types.ProbeIP && ev.Subject != types.SubjectExternalIP {
-			continue
-		}
-		values = append(values, stringField(ev.Data, "ip"))
-		values = append(values, stringField(ev.Data, "query"))
-		values = append(values, stringField(ev.Data, "external_ip"))
+		values = append(values, externalIPsForEvidence(ev)...)
 	}
 	return uniquePublicIPs(values)
 }
@@ -144,13 +124,7 @@ func externalIPs(evidence []types.Evidence) []string {
 func publicWebRTCIps(evidence []types.Evidence) []string {
 	values := make([]string, 0)
 	for _, ev := range evidence {
-		if ev.ObservationLevel == types.ObservationNotTested {
-			continue
-		}
-		if ev.ProbeType != types.ProbeWebRTC && ev.Subject != types.SubjectWebRTCICE {
-			continue
-		}
-		values = append(values, stringSliceField(ev.Data, "public_candidate_ips")...)
+		values = append(values, publicWebRTCIpsForEvidence(ev)...)
 	}
 	return uniquePublicIPs(values)
 }
@@ -215,6 +189,82 @@ func webRTCLeakConfidence(evidence []types.Evidence) float64 {
 	return confidence
 }
 
+type webRTCComparison struct {
+	externalIPs           []string
+	differingCandidateIPs []string
+	evidence              []types.Evidence
+}
+
+func supportingWebRTCComparison(evidence []types.Evidence) webRTCComparison {
+	external := make([]string, 0)
+	supportingEvidence := make([]types.Evidence, 0)
+	for _, ev := range evidence {
+		ips := externalIPsForEvidence(ev)
+		if len(ips) == 0 {
+			continue
+		}
+		external = append(external, ips...)
+		supportingEvidence = append(supportingEvidence, ev)
+	}
+	external = uniquePublicIPs(external)
+	if len(external) == 0 {
+		return webRTCComparison{}
+	}
+
+	externalSet := setFrom(external)
+	differing := make([]string, 0)
+	for _, ev := range evidence {
+		candidates := publicWebRTCIpsForEvidence(ev)
+		if len(candidates) == 0 {
+			continue
+		}
+
+		evDiffering := make([]string, 0, len(candidates))
+		for _, candidate := range candidates {
+			if _, ok := externalSet[candidate]; !ok {
+				evDiffering = append(evDiffering, candidate)
+			}
+		}
+		if len(evDiffering) == 0 {
+			continue
+		}
+
+		differing = append(differing, evDiffering...)
+		supportingEvidence = append(supportingEvidence, ev)
+	}
+
+	return webRTCComparison{
+		externalIPs:           external,
+		differingCandidateIPs: uniquePublicIPs(differing),
+		evidence:              supportingEvidence,
+	}
+}
+
+func externalIPsForEvidence(ev types.Evidence) []string {
+	if ev.ObservationLevel == types.ObservationNotTested {
+		return nil
+	}
+	if ev.ProbeType != types.ProbeIP && ev.Subject != types.SubjectExternalIP {
+		return nil
+	}
+
+	return uniquePublicIPs([]string{
+		stringField(ev.Data, "ip"),
+		stringField(ev.Data, "query"),
+		stringField(ev.Data, "external_ip"),
+	})
+}
+
+func publicWebRTCIpsForEvidence(ev types.Evidence) []string {
+	if ev.ObservationLevel == types.ObservationNotTested {
+		return nil
+	}
+	if ev.ProbeType != types.ProbeWebRTC && ev.Subject != types.SubjectWebRTCICE {
+		return nil
+	}
+	return uniquePublicIPs(stringSliceField(ev.Data, "public_candidate_ips"))
+}
+
 func idsForSubjects(evidence []types.Evidence, subjects ...types.EvidenceSubject) []string {
 	wanted := make(map[types.EvidenceSubject]struct{}, len(subjects))
 	for _, subject := range subjects {
@@ -230,19 +280,14 @@ func idsForSubjects(evidence []types.Evidence, subjects ...types.EvidenceSubject
 	return ids
 }
 
-func evidenceForSubjects(evidence []types.Evidence, subjects ...types.EvidenceSubject) []types.Evidence {
-	wanted := make(map[types.EvidenceSubject]struct{}, len(subjects))
-	for _, subject := range subjects {
-		wanted[subject] = struct{}{}
-	}
-
-	result := make([]types.Evidence, 0, len(evidence))
+func idsForEvidence(evidence []types.Evidence) []string {
+	ids := make([]string, 0, len(evidence))
 	for _, ev := range evidence {
-		if _, ok := wanted[ev.Subject]; ok {
-			result = append(result, ev)
+		if ev.ID != "" {
+			ids = append(ids, ev.ID)
 		}
 	}
-	return result
+	return ids
 }
 
 func stringField(data map[string]interface{}, key string) string {

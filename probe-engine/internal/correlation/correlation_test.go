@@ -235,6 +235,50 @@ func TestWebRTCLeakConfidenceIgnoresUnrelatedEvidence(t *testing.T) {
 	}
 }
 
+func TestWebRTCLeakConfidenceIgnoresSameSubjectNonSupportingEvidence(t *testing.T) {
+	baseEvidence := []types.Evidence{
+		{
+			ID:               "ip-1",
+			ProbeType:        types.ProbeIP,
+			Subject:          types.SubjectExternalIP,
+			ObservationLevel: types.ObservationNetworkSignal,
+			Data:             map[string]interface{}{"ip": "8.8.8.8"},
+		},
+		{
+			ID:               "rtc-1",
+			ProbeType:        types.ProbeWebRTC,
+			Subject:          types.SubjectWebRTCICE,
+			ObservationLevel: types.ObservationBrowserSignal,
+			Source:           types.SourceChrome,
+			Data:             map[string]interface{}{"public_candidate_ips": []string{"1.1.1.1"}},
+		},
+	}
+	baseFinding := requireWebRTCLeakFinding(t, NewEngine(nil).Correlate(baseEvidence))
+
+	withNonSupportingWebRTC := append([]types.Evidence{}, baseEvidence...)
+	withNonSupportingWebRTC = append(withNonSupportingWebRTC,
+		types.Evidence{
+			ID:               "rtc-empty",
+			ProbeType:        types.ProbeWebRTC,
+			Subject:          types.SubjectWebRTCICE,
+			ObservationLevel: types.ObservationBrowserSignal,
+			Source:           types.SourceChrome,
+			Data:             map[string]interface{}{"public_candidate_ips": []string{}},
+		},
+	)
+	findingWithNonSupportingWebRTC := requireWebRTCLeakFinding(t, NewEngine(nil).Correlate(withNonSupportingWebRTC))
+
+	if findingWithNonSupportingWebRTC.Confidence != baseFinding.Confidence {
+		t.Fatalf("confidence with non-supporting WebRTC evidence = %v, want %v", findingWithNonSupportingWebRTC.Confidence, baseFinding.Confidence)
+	}
+	if findingWithNonSupportingWebRTC.Severity != baseFinding.Severity {
+		t.Fatalf("severity with non-supporting WebRTC evidence = %q, want %q", findingWithNonSupportingWebRTC.Severity, baseFinding.Severity)
+	}
+	if contains(findingWithNonSupportingWebRTC.EvidenceIDs, "rtc-empty") {
+		t.Fatalf("evidence IDs = %#v, should not include non-supporting WebRTC evidence", findingWithNonSupportingWebRTC.EvidenceIDs)
+	}
+}
+
 func requireWebRTCLeakFinding(t *testing.T, findings []types.Finding) types.Finding {
 	t.Helper()
 	for _, finding := range findings {
