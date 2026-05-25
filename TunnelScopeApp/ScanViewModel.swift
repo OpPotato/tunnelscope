@@ -30,6 +30,7 @@ final class ScanViewModel: ObservableObject {
                 guard ownsSession(sessionID) else { return }
 
                 let socketURL = try await engineManager.start()
+                try Task.checkCancellation()
                 guard ownsSession(sessionID) else {
                     engineManager.stop()
                     return
@@ -39,10 +40,13 @@ final class ScanViewModel: ObservableObject {
                 diagnosticClient = client
 
                 try await waitForHealthyEngine(client: client)
+                try Task.checkCancellation()
                 guard ownsSession(sessionID) else { return }
 
                 let config = defaultScanConfig()
+                try Task.checkCancellation()
                 for try await event in client.startScan(config: config) {
+                    try Task.checkCancellation()
                     guard ownsSession(sessionID) else { break }
 
                     progress = Double(event.progress)
@@ -74,6 +78,7 @@ final class ScanViewModel: ObservableObject {
     func stopScan() {
         guard scanSessionID != nil else { return }
         scanTask?.cancel()
+        engineManager.stop()
         // Keep the session active until the task observes cancellation and runs
         // cleanup. This prevents a cancelled-but-not-yet-started task from
         // launching an orphan engine after stopScan() has cleared ownership.
