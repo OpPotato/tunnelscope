@@ -1,6 +1,9 @@
 package types
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 type ProbeType string
 
@@ -138,6 +141,54 @@ type ScanConfig struct {
 	IncludeWebKitTests       bool          `json:"include_webkit_tests"`
 	ProbeTimeout             time.Duration `json:"probe_timeout_seconds"`
 	TotalTimeout             time.Duration `json:"total_timeout_seconds"`
+}
+
+type scanConfigJSON struct {
+	Probes                   []ProbeType `json:"probes"`
+	IncludeBrowserTests      bool        `json:"include_browser_tests"`
+	IncludeWebRTCTests       bool        `json:"include_webrtc_tests"`
+	ChromePath               string      `json:"chrome_path"`
+	DNSProvider              string      `json:"dns_provider"`
+	ExternalProvidersEnabled bool        `json:"external_providers_enabled"`
+	LocalFallbackEnabled     bool        `json:"local_fallback_enabled"`
+	IncludeWebKitTests       bool        `json:"include_webkit_tests"`
+	ProbeTimeoutSeconds      int64       `json:"probe_timeout_seconds"`
+	TotalTimeoutSeconds      int64       `json:"total_timeout_seconds"`
+}
+
+func (c ScanConfig) MarshalJSON() ([]byte, error) {
+	return json.Marshal(scanConfigJSON{
+		Probes:                   c.Probes,
+		IncludeBrowserTests:      c.IncludeBrowserTests,
+		IncludeWebRTCTests:       c.IncludeWebRTCTests,
+		ChromePath:               c.ChromePath,
+		DNSProvider:              c.DNSProvider,
+		ExternalProvidersEnabled: c.ExternalProvidersEnabled,
+		LocalFallbackEnabled:     c.LocalFallbackEnabled,
+		IncludeWebKitTests:       c.IncludeWebKitTests,
+		ProbeTimeoutSeconds:      int64(c.ProbeTimeout / time.Second),
+		TotalTimeoutSeconds:      int64(c.TotalTimeout / time.Second),
+	})
+}
+
+func (c *ScanConfig) UnmarshalJSON(data []byte) error {
+	var payload scanConfigJSON
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return err
+	}
+
+	c.Probes = payload.Probes
+	c.IncludeBrowserTests = payload.IncludeBrowserTests
+	c.IncludeWebRTCTests = payload.IncludeWebRTCTests
+	c.ChromePath = payload.ChromePath
+	c.DNSProvider = payload.DNSProvider
+	c.ExternalProvidersEnabled = payload.ExternalProvidersEnabled
+	c.LocalFallbackEnabled = payload.LocalFallbackEnabled
+	c.IncludeWebKitTests = payload.IncludeWebKitTests
+	c.ProbeTimeout = time.Duration(payload.ProbeTimeoutSeconds) * time.Second
+	c.TotalTimeout = time.Duration(payload.TotalTimeoutSeconds) * time.Second
+
+	return nil
 }
 
 type DiagnosticReport struct {

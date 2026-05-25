@@ -209,3 +209,43 @@ func TestScanConfigJSONUsesV1TimeoutKeys(t *testing.T) {
 		t.Fatalf("unexpected legacy total_timeout key in %s", raw)
 	}
 }
+
+func TestScanConfigJSONEncodesTimeoutsAsSeconds(t *testing.T) {
+	config := ScanConfig{
+		ProbeTimeout: time.Second,
+		TotalTimeout: 2 * time.Second,
+	}
+
+	raw, err := json.Marshal(config)
+	if err != nil {
+		t.Fatalf("marshal config: %v", err)
+	}
+
+	var payload map[string]interface{}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+
+	if got := payload["probe_timeout_seconds"]; got != float64(1) {
+		t.Fatalf("probe_timeout_seconds = %v, want 1 in %s", got, raw)
+	}
+	if got := payload["total_timeout_seconds"]; got != float64(2) {
+		t.Fatalf("total_timeout_seconds = %v, want 2 in %s", got, raw)
+	}
+}
+
+func TestScanConfigJSONDecodesTimeoutsFromSeconds(t *testing.T) {
+	raw := []byte(`{"probe_timeout_seconds":1,"total_timeout_seconds":2}`)
+
+	var config ScanConfig
+	if err := json.Unmarshal(raw, &config); err != nil {
+		t.Fatalf("unmarshal config: %v", err)
+	}
+
+	if config.ProbeTimeout != time.Second {
+		t.Fatalf("probe timeout = %s, want %s", config.ProbeTimeout, time.Second)
+	}
+	if config.TotalTimeout != 2*time.Second {
+		t.Fatalf("total timeout = %s, want %s", config.TotalTimeout, 2*time.Second)
+	}
+}

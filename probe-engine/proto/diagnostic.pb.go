@@ -26,8 +26,8 @@ type ScanConfig struct {
 	Probes                   []string               `protobuf:"bytes,1,rep,name=probes,proto3" json:"probes,omitempty"`
 	IncludeBrowserTests      bool                   `protobuf:"varint,2,opt,name=include_browser_tests,json=includeBrowserTests,proto3" json:"include_browser_tests,omitempty"`
 	IncludeWebrtcTests       bool                   `protobuf:"varint,3,opt,name=include_webrtc_tests,json=includeWebrtcTests,proto3" json:"include_webrtc_tests,omitempty"`
-	IncludeWebkitTests       bool                   `protobuf:"varint,4,opt,name=include_webkit_tests,json=includeWebkitTests,proto3" json:"include_webkit_tests,omitempty"`
-	ChromePath               string                 `protobuf:"bytes,5,opt,name=chrome_path,json=chromePath,proto3" json:"chrome_path,omitempty"`
+	ChromePath               string                 `protobuf:"bytes,4,opt,name=chrome_path,json=chromePath,proto3" json:"chrome_path,omitempty"`
+	IncludeWebkitTests       bool                   `protobuf:"varint,5,opt,name=include_webkit_tests,json=includeWebkitTests,proto3" json:"include_webkit_tests,omitempty"`
 	DnsProvider              string                 `protobuf:"bytes,6,opt,name=dns_provider,json=dnsProvider,proto3" json:"dns_provider,omitempty"`
 	ExternalProvidersEnabled bool                   `protobuf:"varint,7,opt,name=external_providers_enabled,json=externalProvidersEnabled,proto3" json:"external_providers_enabled,omitempty"`
 	LocalFallbackEnabled     bool                   `protobuf:"varint,8,opt,name=local_fallback_enabled,json=localFallbackEnabled,proto3" json:"local_fallback_enabled,omitempty"`
@@ -88,18 +88,18 @@ func (x *ScanConfig) GetIncludeWebrtcTests() bool {
 	return false
 }
 
-func (x *ScanConfig) GetIncludeWebkitTests() bool {
-	if x != nil {
-		return x.IncludeWebkitTests
-	}
-	return false
-}
-
 func (x *ScanConfig) GetChromePath() string {
 	if x != nil {
 		return x.ChromePath
 	}
 	return ""
+}
+
+func (x *ScanConfig) GetIncludeWebkitTests() bool {
+	if x != nil {
+		return x.IncludeWebkitTests
+	}
+	return false
 }
 
 func (x *ScanConfig) GetDnsProvider() string {
@@ -139,13 +139,13 @@ func (x *ScanConfig) GetTotalTimeoutSeconds() int32 {
 
 type ScanEvent struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	EventType     string                 `protobuf:"bytes,1,opt,name=event_type,json=eventType,proto3" json:"event_type,omitempty"`
-	ProbeId       string                 `protobuf:"bytes,2,opt,name=probe_id,json=probeId,proto3" json:"probe_id,omitempty"`
-	Type          string                 `protobuf:"bytes,3,opt,name=type,proto3" json:"type,omitempty"`
-	Status        string                 `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
+	ProbeId       string                 `protobuf:"bytes,1,opt,name=probe_id,json=probeId,proto3" json:"probe_id,omitempty"`
+	Type          string                 `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
+	Status        string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
+	Evidence      *Evidence              `protobuf:"bytes,4,opt,name=evidence,proto3" json:"evidence,omitempty"`
 	Error         string                 `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
 	Progress      float32                `protobuf:"fixed32,6,opt,name=progress,proto3" json:"progress,omitempty"`
-	Evidence      *Evidence              `protobuf:"bytes,7,opt,name=evidence,proto3" json:"evidence,omitempty"`
+	EventType     string                 `protobuf:"bytes,7,opt,name=event_type,json=eventType,proto3" json:"event_type,omitempty"`
 	Result        *ProbeResult           `protobuf:"bytes,8,opt,name=result,proto3" json:"result,omitempty"`
 	Report        *DiagnosticReport      `protobuf:"bytes,9,opt,name=report,proto3" json:"report,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -182,13 +182,6 @@ func (*ScanEvent) Descriptor() ([]byte, []int) {
 	return file_proto_diagnostic_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *ScanEvent) GetEventType() string {
-	if x != nil {
-		return x.EventType
-	}
-	return ""
-}
-
 func (x *ScanEvent) GetProbeId() string {
 	if x != nil {
 		return x.ProbeId
@@ -210,6 +203,13 @@ func (x *ScanEvent) GetStatus() string {
 	return ""
 }
 
+func (x *ScanEvent) GetEvidence() *Evidence {
+	if x != nil {
+		return x.Evidence
+	}
+	return nil
+}
+
 func (x *ScanEvent) GetError() string {
 	if x != nil {
 		return x.Error
@@ -224,11 +224,11 @@ func (x *ScanEvent) GetProgress() float32 {
 	return 0
 }
 
-func (x *ScanEvent) GetEvidence() *Evidence {
+func (x *ScanEvent) GetEventType() string {
 	if x != nil {
-		return x.Evidence
+		return x.EventType
 	}
-	return nil
+	return ""
 }
 
 func (x *ScanEvent) GetResult() *ProbeResult {
@@ -250,12 +250,12 @@ type Evidence struct {
 	Id               string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	ProbeType        string                 `protobuf:"bytes,2,opt,name=probe_type,json=probeType,proto3" json:"probe_type,omitempty"`
 	Timestamp        int64                  `protobuf:"varint,3,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
-	Source           string                 `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
-	ObservationLevel string                 `protobuf:"bytes,5,opt,name=observation_level,json=observationLevel,proto3" json:"observation_level,omitempty"`
-	Subject          string                 `protobuf:"bytes,6,opt,name=subject,proto3" json:"subject,omitempty"`
-	Summary          string                 `protobuf:"bytes,7,opt,name=summary,proto3" json:"summary,omitempty"`
-	DataJson         string                 `protobuf:"bytes,8,opt,name=data_json,json=dataJson,proto3" json:"data_json,omitempty"`
-	Metadata         map[string]string      `protobuf:"bytes,9,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	DataJson         string                 `protobuf:"bytes,4,opt,name=data_json,json=dataJson,proto3" json:"data_json,omitempty"`
+	Metadata         map[string]string      `protobuf:"bytes,5,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Source           string                 `protobuf:"bytes,6,opt,name=source,proto3" json:"source,omitempty"`
+	ObservationLevel string                 `protobuf:"bytes,7,opt,name=observation_level,json=observationLevel,proto3" json:"observation_level,omitempty"`
+	Subject          string                 `protobuf:"bytes,8,opt,name=subject,proto3" json:"subject,omitempty"`
+	Summary          string                 `protobuf:"bytes,9,opt,name=summary,proto3" json:"summary,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -311,6 +311,20 @@ func (x *Evidence) GetTimestamp() int64 {
 	return 0
 }
 
+func (x *Evidence) GetDataJson() string {
+	if x != nil {
+		return x.DataJson
+	}
+	return ""
+}
+
+func (x *Evidence) GetMetadata() map[string]string {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
 func (x *Evidence) GetSource() string {
 	if x != nil {
 		return x.Source
@@ -337,20 +351,6 @@ func (x *Evidence) GetSummary() string {
 		return x.Summary
 	}
 	return ""
-}
-
-func (x *Evidence) GetDataJson() string {
-	if x != nil {
-		return x.DataJson
-	}
-	return ""
-}
-
-func (x *Evidence) GetMetadata() map[string]string {
-	if x != nil {
-		return x.Metadata
-	}
-	return nil
 }
 
 type ProbeResult struct {
@@ -895,38 +895,38 @@ const file_proto_diagnostic_proto_rawDesc = "" +
 	"ScanConfig\x12\x16\n" +
 	"\x06probes\x18\x01 \x03(\tR\x06probes\x122\n" +
 	"\x15include_browser_tests\x18\x02 \x01(\bR\x13includeBrowserTests\x120\n" +
-	"\x14include_webrtc_tests\x18\x03 \x01(\bR\x12includeWebrtcTests\x120\n" +
-	"\x14include_webkit_tests\x18\x04 \x01(\bR\x12includeWebkitTests\x12\x1f\n" +
-	"\vchrome_path\x18\x05 \x01(\tR\n" +
-	"chromePath\x12!\n" +
+	"\x14include_webrtc_tests\x18\x03 \x01(\bR\x12includeWebrtcTests\x12\x1f\n" +
+	"\vchrome_path\x18\x04 \x01(\tR\n" +
+	"chromePath\x120\n" +
+	"\x14include_webkit_tests\x18\x05 \x01(\bR\x12includeWebkitTests\x12!\n" +
 	"\fdns_provider\x18\x06 \x01(\tR\vdnsProvider\x12<\n" +
 	"\x1aexternal_providers_enabled\x18\a \x01(\bR\x18externalProvidersEnabled\x124\n" +
 	"\x16local_fallback_enabled\x18\b \x01(\bR\x14localFallbackEnabled\x122\n" +
 	"\x15probe_timeout_seconds\x18\t \x01(\x05R\x13probeTimeoutSeconds\x122\n" +
 	"\x15total_timeout_seconds\x18\n" +
 	" \x01(\x05R\x13totalTimeoutSeconds\"\xbc\x02\n" +
-	"\tScanEvent\x12\x1d\n" +
-	"\n" +
-	"event_type\x18\x01 \x01(\tR\teventType\x12\x19\n" +
-	"\bprobe_id\x18\x02 \x01(\tR\aprobeId\x12\x12\n" +
-	"\x04type\x18\x03 \x01(\tR\x04type\x12\x16\n" +
-	"\x06status\x18\x04 \x01(\tR\x06status\x12\x14\n" +
+	"\tScanEvent\x12\x19\n" +
+	"\bprobe_id\x18\x01 \x01(\tR\aprobeId\x12\x12\n" +
+	"\x04type\x18\x02 \x01(\tR\x04type\x12\x16\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\x120\n" +
+	"\bevidence\x18\x04 \x01(\v2\x14.diagnostic.EvidenceR\bevidence\x12\x14\n" +
 	"\x05error\x18\x05 \x01(\tR\x05error\x12\x1a\n" +
-	"\bprogress\x18\x06 \x01(\x02R\bprogress\x120\n" +
-	"\bevidence\x18\a \x01(\v2\x14.diagnostic.EvidenceR\bevidence\x12/\n" +
+	"\bprogress\x18\x06 \x01(\x02R\bprogress\x12\x1d\n" +
+	"\n" +
+	"event_type\x18\a \x01(\tR\teventType\x12/\n" +
 	"\x06result\x18\b \x01(\v2\x17.diagnostic.ProbeResultR\x06result\x124\n" +
 	"\x06report\x18\t \x01(\v2\x1c.diagnostic.DiagnosticReportR\x06report\"\xea\x02\n" +
 	"\bEvidence\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
 	"probe_type\x18\x02 \x01(\tR\tprobeType\x12\x1c\n" +
-	"\ttimestamp\x18\x03 \x01(\x03R\ttimestamp\x12\x16\n" +
-	"\x06source\x18\x04 \x01(\tR\x06source\x12+\n" +
-	"\x11observation_level\x18\x05 \x01(\tR\x10observationLevel\x12\x18\n" +
-	"\asubject\x18\x06 \x01(\tR\asubject\x12\x18\n" +
-	"\asummary\x18\a \x01(\tR\asummary\x12\x1b\n" +
-	"\tdata_json\x18\b \x01(\tR\bdataJson\x12>\n" +
-	"\bmetadata\x18\t \x03(\v2\".diagnostic.Evidence.MetadataEntryR\bmetadata\x1a;\n" +
+	"\ttimestamp\x18\x03 \x01(\x03R\ttimestamp\x12\x1b\n" +
+	"\tdata_json\x18\x04 \x01(\tR\bdataJson\x12>\n" +
+	"\bmetadata\x18\x05 \x03(\v2\".diagnostic.Evidence.MetadataEntryR\bmetadata\x12\x16\n" +
+	"\x06source\x18\x06 \x01(\tR\x06source\x12+\n" +
+	"\x11observation_level\x18\a \x01(\tR\x10observationLevel\x12\x18\n" +
+	"\asubject\x18\b \x01(\tR\asubject\x12\x18\n" +
+	"\asummary\x18\t \x01(\tR\asummary\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa7\x02\n" +
