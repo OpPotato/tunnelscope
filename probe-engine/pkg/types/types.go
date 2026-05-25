@@ -13,12 +13,70 @@ const (
 	ProbeBrowser ProbeType = "browser"
 )
 
+type EvidenceSource string
+
+const (
+	SourceSystem         EvidenceSource = "system"
+	SourceChrome         EvidenceSource = "chrome"
+	SourceWebKit         EvidenceSource = "webkit"
+	SourceIPAPI          EvidenceSource = "ip_api"
+	SourceBashWS         EvidenceSource = "bash_ws"
+	SourceLocalHeuristic EvidenceSource = "local_heuristic"
+)
+
+type ObservationLevel string
+
+const (
+	ObservationConfirmedExternal ObservationLevel = "confirmed_external_observation"
+	ObservationBrowserSignal     ObservationLevel = "observed_browser_signal"
+	ObservationNetworkSignal     ObservationLevel = "observed_network_signal"
+	ObservationSuspectedLocal    ObservationLevel = "suspected_local_heuristic"
+	ObservationNotTested         ObservationLevel = "not_tested"
+)
+
+type EvidenceSubject string
+
+const (
+	SubjectDNSResolver        EvidenceSubject = "dns_resolver"
+	SubjectExternalIP         EvidenceSubject = "external_ip"
+	SubjectRoute              EvidenceSubject = "route"
+	SubjectBrowserFingerprint EvidenceSubject = "browser_fingerprint"
+	SubjectWebRTCICE          EvidenceSubject = "webrtc_ice"
+	SubjectQUICConnectivity   EvidenceSubject = "quic_connectivity"
+	SubjectQUICPath           EvidenceSubject = "quic_path"
+)
+
 type Evidence struct {
-	ID        string                 `json:"id"`
-	ProbeType ProbeType              `json:"probe_type"`
-	Timestamp time.Time              `json:"timestamp"`
-	Data      map[string]interface{} `json:"data"`
-	Metadata  map[string]string      `json:"metadata"`
+	ID               string                 `json:"id"`
+	ProbeType        ProbeType              `json:"probe_type"`
+	Timestamp        time.Time              `json:"timestamp"`
+	Source           EvidenceSource         `json:"source"`
+	ObservationLevel ObservationLevel       `json:"observation_level"`
+	Subject          EvidenceSubject        `json:"subject"`
+	Summary          string                 `json:"summary"`
+	Data             map[string]interface{} `json:"data"`
+	Metadata         map[string]string      `json:"metadata"`
+}
+
+type ResultStatus string
+
+const (
+	ResultCompleted ResultStatus = "completed"
+	ResultFailed    ResultStatus = "failed"
+	ResultSkipped   ResultStatus = "skipped"
+	ResultDegraded  ResultStatus = "degraded"
+)
+
+type ProbeResult struct {
+	ProbeType   ProbeType    `json:"probe_type"`
+	Status      ResultStatus `json:"status"`
+	Provider    string       `json:"provider,omitempty"`
+	StartedAt   time.Time    `json:"started_at"`
+	CompletedAt time.Time    `json:"completed_at"`
+	DurationMS  int64        `json:"duration_ms"`
+	Evidence    []Evidence   `json:"evidence"`
+	Warnings    []string     `json:"warnings,omitempty"`
+	Error       string       `json:"error,omitempty"`
 }
 
 type FindingCategory string
@@ -42,14 +100,15 @@ const (
 )
 
 type Finding struct {
-	ID            string          `json:"id"`
-	Category      FindingCategory `json:"category"`
-	Severity      Severity        `json:"severity"`
-	Confidence    float64         `json:"confidence"`
-	Title         string          `json:"title"`
-	Explanation   string          `json:"explanation"`
-	EvidenceIDs   []string        `json:"evidence_ids"`
-	CorrelatedIDs []string        `json:"correlated_ids"`
+	ID              string          `json:"id"`
+	Category        FindingCategory `json:"category"`
+	Severity        Severity        `json:"severity"`
+	Confidence      float64         `json:"confidence"`
+	Title           string          `json:"title"`
+	Explanation     string          `json:"explanation"`
+	EvidenceIDs     []string        `json:"evidence_ids"`
+	CorrelatedIDs   []string        `json:"correlated_ids"`
+	ConfidenceBasis string          `json:"confidence_basis"`
 }
 
 type RiskLevel string
@@ -69,19 +128,29 @@ type Summary struct {
 }
 
 type ScanConfig struct {
-	Probes              []ProbeType `json:"probes"`
-	IncludeBrowserTests bool        `json:"include_browser_tests"`
-	IncludeWebRTCTests  bool        `json:"include_webrtc_tests"`
-	ChromePath          string      `json:"chrome_path"`
+	Probes                   []ProbeType   `json:"probes"`
+	IncludeBrowserTests      bool          `json:"include_browser_tests"`
+	IncludeWebRTCTests       bool          `json:"include_webrtc_tests"`
+	ChromePath               string        `json:"chrome_path"`
+	DNSProvider              string        `json:"dns_provider"`
+	ExternalProvidersEnabled bool          `json:"external_providers_enabled"`
+	LocalFallbackEnabled     bool          `json:"local_fallback_enabled"`
+	IncludeWebKitTests       bool          `json:"include_webkit_tests"`
+	ProbeTimeout             time.Duration `json:"probe_timeout"`
+	TotalTimeout             time.Duration `json:"total_timeout"`
 }
 
 type DiagnosticReport struct {
-	ID        string     `json:"id"`
-	Timestamp time.Time  `json:"timestamp"`
-	Config    ScanConfig `json:"config"`
-	Summary   Summary    `json:"summary"`
-	Findings  []Finding  `json:"findings"`
-	Evidence  []Evidence `json:"evidence"`
+	ID              string        `json:"id"`
+	Timestamp       time.Time     `json:"timestamp"`
+	Config          ScanConfig    `json:"config"`
+	Summary         Summary       `json:"summary"`
+	Findings        []Finding     `json:"findings"`
+	Evidence        []Evidence    `json:"evidence"`
+	ProbeResults    []ProbeResult `json:"probe_results"`
+	ObservedSignals []Evidence    `json:"observed_signals"`
+	Limitations     []string      `json:"limitations,omitempty"`
+	RawJSON         string        `json:"-"`
 }
 
 type ProbeStatus string
@@ -92,11 +161,27 @@ const (
 	StatusFailed    ProbeStatus = "failed"
 )
 
+type ScanEventType string
+
+const (
+	EventScanStarted    ScanEventType = "scan_started"
+	EventProbeStarted   ScanEventType = "probe_started"
+	EventProbeCompleted ScanEventType = "probe_completed"
+	EventProbeFailed    ScanEventType = "probe_failed"
+	EventProbeSkipped   ScanEventType = "probe_skipped"
+	EventProbeDegraded  ScanEventType = "probe_degraded"
+	EventScanCompleted  ScanEventType = "scan_completed"
+	EventScanCancelled  ScanEventType = "scan_cancelled"
+)
+
 type ScanEvent struct {
-	ProbeID  string      `json:"probe_id"`
-	Type     ProbeType   `json:"type"`
-	Status   ProbeStatus `json:"status"`
-	Evidence *Evidence   `json:"evidence,omitempty"`
-	Error    string      `json:"error,omitempty"`
-	Progress float64     `json:"progress"`
+	EventType ScanEventType     `json:"event_type"`
+	ProbeID   string            `json:"probe_id"`
+	Type      ProbeType         `json:"type"`
+	Status    ProbeStatus       `json:"status"`
+	Evidence  *Evidence         `json:"evidence,omitempty"`
+	Result    *ProbeResult      `json:"result,omitempty"`
+	Report    *DiagnosticReport `json:"report,omitempty"`
+	Error     string            `json:"error,omitempty"`
+	Progress  float64           `json:"progress"`
 }
