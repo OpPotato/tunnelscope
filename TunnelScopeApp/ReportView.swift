@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct ReportView: View {
     let report: DiagnosticReport
@@ -20,6 +21,41 @@ struct ReportView: View {
                     ForEach(report.findings) { finding in
                         FindingCard(finding: finding)
                     }
+                }
+
+                Text("Signals Observed")
+                    .font(.title2)
+                    .fontWeight(.bold)
+
+                if report.observedSignals.isEmpty {
+                    Text("No signals observed")
+                        .foregroundColor(.secondary)
+                        .padding()
+                } else {
+                    ForEach(report.observedSignals) { signal in
+                        VStack(alignment: .leading) {
+                            Text(signal.summary).font(.headline)
+                            Text("\(signal.probeType) · \(signal.source) · \(signal.observationLevel)")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+
+                if !report.limitations.isEmpty {
+                    Text("Limitations")
+                        .font(.title2)
+                        .fontWeight(.bold)
+                    ForEach(report.limitations, id: \.self) { limitation in
+                        Text("• \(limitation)")
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                Button("Copy Raw JSON") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(report.rawJSON, forType: .string)
                 }
             }
             .padding()

@@ -24,6 +24,21 @@ struct ScanProgressView: View {
                 .monospacedDigit()
                 .foregroundColor(.secondary)
 
+            if !viewModel.currentProbeName.isEmpty {
+                Text("Current probe: \(viewModel.currentProbeName)")
+                    .font(.headline)
+            }
+
+            List(viewModel.probeStatuses.keys.sorted(), id: \.self) { key in
+                HStack {
+                    Text(key)
+                    Spacer()
+                    Text(viewModel.probeStatuses[key] ?? "")
+                        .foregroundColor(.secondary)
+                }
+            }
+            .frame(maxHeight: 180)
+
             Spacer()
 
             Button(action: { viewModel.stopScan() }) {

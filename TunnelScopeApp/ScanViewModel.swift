@@ -7,6 +7,12 @@ final class ScanViewModel: ObservableObject {
     @Published var currentReport: DiagnosticReport?
     @Published var rawJSON: String?
     @Published var error: String?
+    @Published var currentProbeName: String = ""
+    @Published var probeStatuses: [String: String] = [:]
+    @Published var externalProvidersEnabled: Bool = true
+    @Published var includeBrowserTests: Bool = true
+    @Published var includeWebRTCTests: Bool = true
+    @Published var dnsProvider: String = "ip-api"
 
     private let engineManager = ProbeEngineManager()
     private var diagnosticClient: DiagnosticClient?
@@ -23,6 +29,8 @@ final class ScanViewModel: ObservableObject {
         currentReport = nil
         rawJSON = nil
         error = nil
+        currentProbeName = ""
+        probeStatuses = [:]
 
         scanTask = Task { [sessionID] in
             do {
@@ -50,6 +58,7 @@ final class ScanViewModel: ObservableObject {
                     guard ownsSession(sessionID) else { break }
 
                     progress = Double(event.progress)
+                    updateProbeProgress(from: event)
 
                     if !event.error.isEmpty {
                         error = event.error
@@ -138,8 +147,58 @@ final class ScanViewModel: ObservableObject {
         var config = Diagnostic_ScanConfig()
         config.probeTimeoutSeconds = 10
         config.totalTimeoutSeconds = 60
-        config.localFallbackEnabled = true
+        config.externalProvidersEnabled = externalProvidersEnabled
+        config.localFallbackEnabled = !externalProvidersEnabled
+        config.includeBrowserTests = includeBrowserTests
+        config.includeWebrtcTests = includeWebRTCTests
+        config.dnsProvider = dnsProvider
         return config
+    }
+
+    private func updateProbeProgress(from event: Diagnostic_ScanEvent) {
+        let probeName = displayName(for: event)
+        guard !probeName.isEmpty else { return }
+
+        currentProbeName = probeName
+
+        let status = displayStatus(for: event)
+        if !status.isEmpty {
+            probeStatuses[probeName] = status
+        }
+    }
+
+    private func displayName(for event: Diagnostic_ScanEvent) -> String {
+        if !event.type.isEmpty {
+            return event.type
+        }
+        if event.hasResult, !event.result.probeType.isEmpty {
+            return event.result.probeType
+        }
+        return event.probeID
+    }
+
+    private func displayStatus(for event: Diagnostic_ScanEvent) -> String {
+        if !event.status.isEmpty {
+            return event.status
+        }
+        if event.hasResult, !event.result.status.isEmpty {
+            return event.result.status
+        }
+
+        switch event.eventType {
+        case "probe_started":
+            return "started"
+        case "probe_completed":
+            return "completed"
+        case "probe_failed":
+            return "failed"
+        case "probe_skipped":
+            return "skipped"
+        case "probe_degraded":
+            return "degraded"
+        default:
+            return ""
+        }
     }
 }
 
