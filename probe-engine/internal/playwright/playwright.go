@@ -14,6 +14,7 @@ import (
 )
 
 const probeName = types.ProbeBrowser
+const defaultOperationTimeout = 30 * time.Second
 
 type Manager struct {
 	pw          *playwright.Playwright
@@ -55,11 +56,19 @@ func (m *Manager) FindChrome() (string, error) {
 }
 
 func (m *Manager) Initialize(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	pw, err := playwright.Run()
 	if err != nil {
 		return fmt.Errorf("failed to run Playwright: %w", err)
 	}
 	m.pw = pw
+	if err := ctx.Err(); err != nil {
+		_ = pw.Stop()
+		m.pw = nil
+		return err
+	}
 
 	if m.ChromePath == "" {
 		chromePath, err := m.FindChrome()
@@ -78,6 +87,9 @@ func (m *Manager) LaunchBrowser(ctx context.Context, headless bool) (playwright.
 	if m.pw == nil {
 		return nil, fmt.Errorf("playwright not initialized")
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	userDataDir, err := os.MkdirTemp("", "tunnelscope-chrome-*")
 	if err != nil {
@@ -88,6 +100,7 @@ func (m *Manager) LaunchBrowser(ctx context.Context, headless bool) (playwright.
 	browser, err := m.pw.Chromium.Launch(playwright.BrowserTypeLaunchOptions{
 		Headless:       playwright.Bool(headless),
 		ExecutablePath: playwright.String(m.ChromePath),
+		Timeout:        playwright.Float(operationTimeoutMillis(ctx, defaultOperationTimeout)),
 		Args: []string{
 			fmt.Sprintf("--user-data-dir=%s", userDataDir),
 		},
@@ -98,6 +111,13 @@ func (m *Manager) LaunchBrowser(ctx context.Context, headless bool) (playwright.
 		return nil, fmt.Errorf("failed to launch browser: %w", err)
 	}
 	m.browser = browser
+	if err := ctx.Err(); err != nil {
+		_ = browser.Close()
+		m.browser = nil
+		_ = os.RemoveAll(userDataDir)
+		m.userDataDir = ""
+		return nil, err
+	}
 	return browser, nil
 }
 
@@ -115,9 +135,11 @@ func (m *Manager) CollectSignals(ctx context.Context, url string) (map[string]in
 	}
 	defer page.Close()
 
+	timeoutMS := operationTimeoutMillis(ctx, defaultOperationTimeout)
+	page.SetDefaultTimeout(timeoutMS)
 	_, err = page.Goto(url, playwright.PageGotoOptions{
 		WaitUntil: playwright.WaitUntilStateNetworkidle,
-		Timeout:   playwright.Float(30000),
+		Timeout:   playwright.Float(timeoutMS),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to navigate: %w", err)
@@ -152,6 +174,30 @@ func (m *Manager) CollectSignals(ctx context.Context, url string) (map[string]in
 	signals["url"] = url
 	signals["collectedAt"] = time.Now().Unix()
 	return signals, nil
+}
+
+func operationTimeout(ctx context.Context, fallback time.Duration) time.Duration {
+	if deadline, ok := ctx.Deadline(); ok {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return 0
+		}
+		if remaining < fallback {
+			return remaining
+		}
+	}
+	return fallback
+}
+
+func operationTimeoutMillis(ctx context.Context, fallback time.Duration) float64 {
+	timeout := operationTimeout(ctx, fallback)
+	if timeout <= 0 {
+		return 1
+	}
+	if timeout < time.Millisecond {
+		return 1
+	}
+	return float64(timeout.Milliseconds())
 }
 
 func (m *Manager) Shutdown() {

@@ -25,13 +25,26 @@ import (
 type Probe = scheduler.Probe
 
 type ProbeFactory func(config types.ScanConfig, emit func(types.ScanEvent)) []Probe
+type contextProbeFactory func(context.Context, types.ScanConfig, func(types.ScanEvent)) []Probe
+type browserProbeSetupFunc func(context.Context, types.ScanConfig) (Probe, error)
+type browserProbeSetupResult struct {
+	probe Probe
+	err   error
+}
 
 type cleanupProbe interface {
 	Cleanup(context.Context)
 }
 
+const (
+	defaultBrowserSetupTimeout = 30 * time.Second
+	defaultCleanupTimeout      = 5 * time.Second
+)
+
+var browserProbeSetup browserProbeSetupFunc = setupRealBrowserProbe
+
 type Runner struct {
-	probeFactory ProbeFactory
+	probeFactory contextProbeFactory
 }
 
 type Option func(*Runner)
@@ -46,7 +59,9 @@ func NewRunner(opts ...Option) *Runner {
 
 func WithProbeFactory(factory ProbeFactory) Option {
 	return func(r *Runner) {
-		r.probeFactory = factory
+		r.probeFactory = func(ctx context.Context, config types.ScanConfig, emit func(types.ScanEvent)) []Probe {
+			return factory(config, emit)
+		}
 	}
 }
 
@@ -86,7 +101,7 @@ func (r *Runner) Run(
 		emit(ev)
 	})
 
-	registeredProbes := r.probeFactory(config, emit)
+	registeredProbes := r.probeFactory(runCtx, config, emit)
 	defer cleanupProbes(registeredProbes)
 	for _, probe := range registeredProbes {
 		sched.RegisterProbe(probe)
@@ -125,7 +140,7 @@ func (r *Runner) Run(
 	return report, nil
 }
 
-func defaultProbeFactory(config types.ScanConfig, emit func(types.ScanEvent)) []Probe {
+func defaultProbeFactory(ctx context.Context, config types.ScanConfig, emit func(types.ScanEvent)) []Probe {
 	probes := []Probe{
 		dns.NewProbe(),
 		ip.NewProbe(),
@@ -134,7 +149,7 @@ func defaultProbeFactory(config types.ScanConfig, emit func(types.ScanEvent)) []
 	}
 
 	if config.IncludeBrowserTests && scanProbeSelected(types.ProbeBrowser, config.Probes) {
-		probes = append(probes, newDefaultBrowserProbe(config))
+		probes = append(probes, newDefaultBrowserProbe(ctx, config))
 	}
 
 	return probes
@@ -158,36 +173,76 @@ func cleanupProbes(probes []Probe) {
 		if !ok {
 			continue
 		}
-		cleaner.Cleanup(context.Background())
+		ctx, cancel := context.WithTimeout(context.Background(), defaultCleanupTimeout)
+		cleaner.Cleanup(ctx)
+		cancel()
 	}
 }
 
-func newDefaultBrowserProbe(config types.ScanConfig) Probe {
+func newDefaultBrowserProbe(ctx context.Context, config types.ScanConfig) Probe {
+	setupCtx, cancel := context.WithTimeout(ctx, browserSetupTimeout(config))
+	defer cancel()
+	if err := setupCtx.Err(); err != nil {
+		return setupFailureProbe{probeType: types.ProbeBrowser, err: err}
+	}
+
+	resultCh := make(chan browserProbeSetupResult, 1)
+	go func() {
+		probe, err := browserProbeSetup(setupCtx, config)
+		resultCh <- browserProbeSetupResult{probe: probe, err: err}
+	}()
+
+	select {
+	case result := <-resultCh:
+		if result.err != nil {
+			return setupFailureProbe{probeType: types.ProbeBrowser, err: result.err}
+		}
+		return result.probe
+	case <-setupCtx.Done():
+		go cleanupLateBrowserSetup(resultCh)
+		return setupFailureProbe{probeType: types.ProbeBrowser, err: setupCtx.Err()}
+	}
+}
+
+func browserSetupTimeout(config types.ScanConfig) time.Duration {
+	if config.ProbeTimeout > 0 {
+		return config.ProbeTimeout
+	}
+	return defaultBrowserSetupTimeout
+}
+
+func cleanupLateBrowserSetup(resultCh <-chan browserProbeSetupResult) {
+	result := <-resultCh
+	if result.err == nil && result.probe != nil {
+		cleanupProbes([]Probe{result.probe})
+	}
+}
+
+func setupRealBrowserProbe(ctx context.Context, config types.ScanConfig) (Probe, error) {
 	staticDir, err := findStaticDir()
 	if err != nil {
-		return setupFailureProbe{probeType: types.ProbeBrowser, err: err}
+		return nil, err
 	}
 
 	server, _, err := httpserver.NewServer(staticDir)
 	if err != nil {
-		return setupFailureProbe{probeType: types.ProbeBrowser, err: err}
+		return nil, err
 	}
 
 	serverURL, err := server.Start("127.0.0.1:0")
 	if err != nil {
-		return setupFailureProbe{probeType: types.ProbeBrowser, err: err}
+		return nil, err
 	}
 
 	manager := playwrightmanager.NewManager()
 	manager.ChromePath = config.ChromePath
-	if err := manager.Initialize(context.Background()); err != nil {
-		_ = server.Stop(context.Background())
-		return setupFailureProbe{probeType: types.ProbeBrowser, err: err}
+	if err := manager.Initialize(ctx); err != nil {
+		cleanupBrowserSetup(server, manager)
+		return nil, err
 	}
-	if _, err := manager.LaunchBrowser(context.Background(), true); err != nil {
-		manager.Shutdown()
-		_ = server.Stop(context.Background())
-		return setupFailureProbe{probeType: types.ProbeBrowser, err: err}
+	if _, err := manager.LaunchBrowser(ctx, true); err != nil {
+		cleanupBrowserSetup(server, manager)
+		return nil, err
 	}
 
 	testURL := strings.TrimRight(serverURL, "/") + "/test.html"
@@ -197,7 +252,14 @@ func newDefaultBrowserProbe(config types.ScanConfig) Probe {
 			manager.Shutdown()
 			_ = server.Stop(ctx)
 		},
-	}
+	}, nil
+}
+
+func cleanupBrowserSetup(server *httpserver.Server, manager *playwrightmanager.Manager) {
+	ctx, cancel := context.WithTimeout(context.Background(), defaultCleanupTimeout)
+	defer cancel()
+	manager.Shutdown()
+	_ = server.Stop(ctx)
 }
 
 type cleanupProbeWrapper struct {

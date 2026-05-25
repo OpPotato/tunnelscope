@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestFindChrome(t *testing.T) {
@@ -49,5 +50,22 @@ func TestShutdownRemovesUserDataDir(t *testing.T) {
 
 	if _, err := os.Stat(profileDir); !os.IsNotExist(err) {
 		t.Fatalf("profile dir still exists or stat error = %v", err)
+	}
+}
+
+func TestOperationTimeoutUsesContextDeadline(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	timeout := operationTimeout(ctx, 30*time.Second)
+	if timeout <= 0 || timeout > 50*time.Millisecond {
+		t.Fatalf("timeout = %s, want remaining context deadline", timeout)
+	}
+}
+
+func TestOperationTimeoutUsesDefaultWithoutDeadline(t *testing.T) {
+	timeout := operationTimeout(context.Background(), 30*time.Second)
+	if timeout != 30*time.Second {
+		t.Fatalf("timeout = %s, want 30s", timeout)
 	}
 }

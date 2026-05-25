@@ -2,6 +2,7 @@ package scan
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,4 +151,80 @@ func TestRunnerHonorsCallerCancellation(t *testing.T) {
 	if last.Status != types.StatusFailed {
 		t.Fatalf("cancelled status = %q, want %q", last.Status, types.StatusFailed)
 	}
+}
+
+func TestDefaultBrowserProbeSetupUsesProbeTimeout(t *testing.T) {
+	originalSetup := browserProbeSetup
+	defer func() { browserProbeSetup = originalSetup }()
+
+	deadlineCh := make(chan time.Time, 1)
+	deadlineOKCh := make(chan bool, 1)
+	browserProbeSetup = func(ctx context.Context, config types.ScanConfig) (Probe, error) {
+		deadline, ok := ctx.Deadline()
+		deadlineOKCh <- ok
+		if ok {
+			deadlineCh <- deadline
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+
+	started := time.Now()
+	probe := newDefaultBrowserProbe(context.Background(), types.ScanConfig{ProbeTimeout: 20 * time.Millisecond})
+	elapsed := time.Since(started)
+	if elapsed > 200*time.Millisecond {
+		t.Fatalf("browser setup took %s, want bounded by probe timeout", elapsed)
+	}
+
+	if deadlineOK := <-deadlineOKCh; !deadlineOK {
+		t.Fatal("expected setup context deadline")
+	}
+	deadline := <-deadlineCh
+	if timeout := deadline.Sub(started); timeout <= 0 || timeout > 50*time.Millisecond {
+		t.Fatalf("setup timeout = %s, want derived from probe timeout", timeout)
+	}
+
+	result := probe.Run(context.Background())
+	if result.Status != types.ResultFailed {
+		t.Fatalf("status = %q, want failed", result.Status)
+	}
+	if !strings.Contains(result.Error, context.DeadlineExceeded.Error()) {
+		t.Fatalf("error = %q, want deadline exceeded", result.Error)
+	}
+}
+
+func TestCleanupProbesUsesBoundedContext(t *testing.T) {
+	probe := cleanupRecordingProbe{
+		deadlineSet: make(chan bool, 1),
+		timeout:     make(chan time.Duration, 1),
+	}
+
+	cleanupProbes([]Probe{probe})
+
+	if deadlineSet := <-probe.deadlineSet; !deadlineSet {
+		t.Fatal("cleanup context has no deadline")
+	}
+	timeout := <-probe.timeout
+	if timeout <= 0 || timeout > 6*time.Second {
+		t.Fatalf("cleanup timeout = %s, want bounded cleanup timeout", timeout)
+	}
+}
+
+type cleanupRecordingProbe struct {
+	deadlineSet chan bool
+	timeout     chan time.Duration
+}
+
+func (p cleanupRecordingProbe) Name() types.ProbeType { return types.ProbeBrowser }
+func (p cleanupRecordingProbe) Run(ctx context.Context) types.ProbeResult {
+	return types.ProbeResult{ProbeType: types.ProbeBrowser, Status: types.ResultCompleted}
+}
+func (p cleanupRecordingProbe) Cleanup(ctx context.Context) {
+	deadline, ok := ctx.Deadline()
+	p.deadlineSet <- ok
+	if ok {
+		p.timeout <- time.Until(deadline)
+		return
+	}
+	p.timeout <- 0
 }
