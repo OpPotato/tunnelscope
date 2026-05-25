@@ -1,0 +1,41 @@
+#!/bin/bash
+set -euo pipefail
+
+PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+APP_DIR="$PROJECT_ROOT/build/TunnelScope.app"
+CONTENTS="$APP_DIR/Contents"
+MACOS="$CONTENTS/MacOS"
+RESOURCES="$CONTENTS/Resources"
+
+"$PROJECT_ROOT/scripts/build.sh"
+(cd "$PROJECT_ROOT/TunnelScopeApp" && swift build -c release)
+
+rm -rf "$APP_DIR"
+mkdir -p "$MACOS" "$RESOURCES/static"
+cp "$PROJECT_ROOT/TunnelScopeApp/.build/release/TunnelScope" "$MACOS/TunnelScope"
+cp "$PROJECT_ROOT/build/probe-engine" "$RESOURCES/probe-engine"
+if [ -d "$PROJECT_ROOT/build/static" ]; then
+  cp -R "$PROJECT_ROOT/build/static/"* "$RESOURCES/static/" 2>/dev/null || true
+fi
+
+cat > "$CONTENTS/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key>
+  <string>TunnelScope</string>
+  <key>CFBundleIdentifier</key>
+  <string>dev.tunnelscope.app</string>
+  <key>CFBundleName</key>
+  <string>TunnelScope</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.1.0</string>
+</dict>
+</plist>
+PLIST
+
+echo "Packaged $APP_DIR"
+echo "Codesign example: codesign --force --deep --options runtime --entitlements TunnelScopeApp/TunnelScope.entitlements --sign \"Developer ID Application: NAME\" $APP_DIR"

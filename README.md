@@ -6,18 +6,20 @@ A macOS VPN leak detector with a Go diagnostic engine and SwiftUI frontend.
 
 ## Overview
 
-TunnelScope detects common VPN leaks and network misconfigurations that can expose your real identity even when you believe a VPN is active. It runs a comprehensive set of network, browser, and system probes, correlates the results, and produces a scored diagnostic report.
+TunnelScope v1 focuses on Chrome-visible and network-visible VPN detection signals. It runs network, browser, and system probes, correlates the results, and produces a scored diagnostic report that highlights likely VPN leaks or misconfigurations.
 
-**What it detects:**
+TunnelScope cannot definitively explain YouTube, Google, or other provider account/content decisions. It reports the local and externally observed signals those services may be able to see; provider-side policy, account history, cookies, server-side experiments, and proprietary risk systems are outside TunnelScope's visibility.
 
-- **DNS leaks** — queries bypassing the VPN tunnel
-- **IP leaks** — external IP mismatching the VPN endpoint
-- **WebRTC leaks** — ICE candidates exposing local/public IPs
+**What v1 checks:**
+
+- **DNS leaks** — resolver paths that may bypass the VPN tunnel
+- **IP leaks** — public IP, ASN, organization, and geolocation visible to diagnostic providers when enabled
+- **WebRTC leaks** — Chrome ICE candidates exposing local/public IPs
 - **Route misconfigurations** — traffic taking non-VPN paths
-- **QUIC/HTTP3 path leaks** — UDP traffic routing differently from TCP
-- **Browser fingerprint mismatches** — locale, timezone, or fingerprint inconsistencies
+- **QUIC/HTTP3 path signals** — UDP connectivity and path/interface correlation
+- **Browser fingerprint mismatches** — Chrome-visible locale, timezone, screen, language, and related metadata
 
-All processing is local. No data leaves your machine.
+TunnelScope is local-first. Some probes call configured external diagnostic providers, such as IP and DNS observation providers, when those probes are enabled. External providers can be disabled for lower-confidence local-only heuristics.
 
 ---
 
@@ -52,10 +54,10 @@ All processing is local. No data leaves your machine.
 ```
 
 - **Frontend:** SwiftUI macOS app (macOS 11+)
-- **Backend:** Go subprocess handling all diagnostics
+- **Backend:** Go subprocess handling diagnostics
 - **Communication:** gRPC over Unix domain socket
 - **Browser automation:** Playwright driving installed Chrome
-- **WebKit tests:** WKWebView loading a local HTTP server page
+- **WebKit:** scaffolded for future comparison; Chrome is the tested browser target in v1
 
 ---
 
@@ -65,9 +67,9 @@ All processing is local. No data leaves your machine.
 
 | Probe | What it checks |
 |-------|----------------|
-| **DNS** | System resolver discovery (`scutil --dns`), direct queries to multiple resolvers, IPv6 DNS reachability |
-| **IP** | External IP, geolocation, ASN, and organization via ipinfo.io / ip-api.com |
-| **Route** | Interface enumeration, VPN tunnel detection (utun/tun/tap), routing table parsing |
+| **DNS** | System resolver discovery (`scutil --dns`), local resolver heuristics, and optional external EDNS observation |
+| **IP** | Public IP, geolocation, ASN, and organization via configured providers such as `ipinfo.io` / `ip-api.com` |
+| **Route** | Interface enumeration, VPN tunnel detection (`utun`/`tun`/`tap`), routing table parsing |
 | **QUIC** | HTTP/3 connectivity to known endpoints, path/interface correlation |
 
 ### Browser & WebRTC Layer
@@ -75,57 +77,93 @@ All processing is local. No data leaves your machine.
 | Probe | What it checks |
 |-------|----------------|
 | **Browser (Chrome)** | Playwright-launched Chrome runs JavaScript fingerprinting: user-agent, timezone, screen resolution, language |
-| **WebRTC** | ICE candidate collection via `RTCPeerConnection`, STUN server reflexive IP detection |
-| **WKWebView** | Embedded WebKit runs the same JavaScript tests for cross-browser comparison |
+| **WebRTC (Chrome)** | ICE candidate collection via `RTCPeerConnection`, STUN server reflexive IP detection |
+| **WKWebView** | Scaffolded/future local WebKit path for cross-browser comparison; not the tested v1 target |
 
 ### Correlation & Reporting
 
-- **Evidence-first:** each probe produces raw `Evidence` before any interpretation
+- **Evidence-first:** each probe produces raw `Evidence` before interpretation
 - **Correlation rules:** multi-signal boosting, cross-category linking
 - **Confidence scoring:** per-probe confidence (0.0–1.0), combined with weighted averaging
 - **Risk summary:** overall risk level (low / medium / high / critical) based on leak and mismatch counts
 
 ---
 
-## Building
+## Building and Running
 
 ### Prerequisites
 
-- macOS 11+ (Build host and target)
+- macOS 11+ (build host and target)
 - Go 1.23+
-- Xcode with SwiftUI support
-- Google Chrome installed (for Playwright-based tests)
+- Xcode command line tools with SwiftPM/SwiftUI support
+- Google Chrome installed for v1 browser/WebRTC probes
 
-### Build the Go binary
+### Developer flow
+
+Run from the repository root:
 
 ```bash
-# CLI build (no Xcode needed)
 make build
-
-# Or run the script directly
-./scripts/build.sh
 ```
 
-This produces:
+Build the Swift app from the repository root:
+
+```bash
+cd TunnelScopeApp && swift build
+```
+
+Run the Swift app from the repository root:
+
+```bash
+cd TunnelScopeApp && swift run TunnelScope
+```
+
+`make build` builds the Go probe engine and copies static web assets:
+
 - `build/probe-engine` — the Go binary
 - `build/static/` — copied web assets
 
-### Build the macOS app
+You can also run the build script directly:
 
-1. Open `TunnelScopeApp/TunnelScopeApp.xcodeproj` in Xcode
-2. Embed `build/probe-engine` in the app bundle (Build Phases → Copy Files)
-3. Build and sign with your Developer ID
+```bash
+./scripts/build.sh
+```
+
+### Packaging flow
+
+```bash
+./scripts/package-app.sh
+```
+
+This builds the Go probe engine, builds the Swift app in release mode, and creates:
+
+- `build/TunnelScope.app/Contents/MacOS/TunnelScope`
+- `build/TunnelScope.app/Contents/Resources/probe-engine`
+- `build/TunnelScope.app/Contents/Resources/static/`
+- `build/TunnelScope.app/Contents/Info.plist`
+
+The package script intentionally stops at an unsigned local app bundle. For distribution, sign and notarize with your own Developer ID, for example:
+
+```bash
+codesign --force --deep --options runtime \
+  --entitlements TunnelScopeApp/TunnelScope.entitlements \
+  --sign "Developer ID Application: NAME" \
+  build/TunnelScope.app
+
+xcrun notarytool submit build/TunnelScope.zip --keychain-profile PROFILE --wait
+xcrun stapler staple build/TunnelScope.app
+```
+
+Create the zip for notarization with a tool that preserves the app bundle metadata, such as `ditto -c -k --keepParent build/TunnelScope.app build/TunnelScope.zip`.
 
 ### Entitlements
 
-The app requires these sandbox entitlements:
+`TunnelScopeApp/TunnelScope.entitlements` contains the sandbox/network/JIT entitlements used for signing the packaged app:
 
+- `com.apple.security.app-sandbox` — app sandbox
 - `com.apple.security.network.client` — outbound probes
-- `com.apple.security.network.server` — local HTTP server for WKWebView
-- `com.apple.security.cs.allow-jit` — Playwright / Chrome V8
-- `com.apple.security.automation.apple-events` — controlling Chrome via Playwright
-
-Full details in the [design doc](docs/superpowers/specs/2026-05-25-vpn-leak-detector-design.md).
+- `com.apple.security.network.server` — local diagnostic HTTP server
+- `com.apple.security.cs.allow-jit` — required by browser automation/runtime components
 
 ---
 
@@ -145,17 +183,21 @@ go test ./internal/probes/dns -v
 go test ./internal/correlation -v
 ```
 
-Some tests (DNS queries, QUIC dial, Playwright initialization) require network access or Chrome installation. They will `Skip` gracefully if unavailable.
+Some tests and probes require network access or Chrome installation. Network-dependent probes may be skipped or lower confidence when unavailable.
 
 ---
 
 ## Privacy & Security
 
-- **All data stays local.** No telemetry, no cloud processing.
-- **No persistent storage.** Each scan is independent; reports are transient.
-- **Open source.** Every probe, correlation rule, and API handler is inspectable.
-- **Control your reports.** Diagnostic reports are local JSON. You choose whether to share.
-- **No content access.** We do not attempt to bypass geo-restrictions or access streaming service content. We only collect network metadata.
+TunnelScope is local-first. Some probes call configured external diagnostic providers, such as IP and DNS observation providers, when those probes are enabled. External providers can be disabled for lower-confidence local-only heuristics.
+
+- **External IP providers:** the IP probe may call `ipinfo.io` and `ip-api.com` to observe the public IP, ASN, organization, and geolocation visible from this machine.
+- **DNS leak providers:** the default DNS leak provider is `ip-api` EDNS. TunnelScope requests a nonce hostname under `edns.ip-api.com` so the provider can report which recursive resolver handled the lookup.
+- **Local-only mode:** when external providers are disabled, TunnelScope uses local resolver, route, and interface information. Local-only DNS results are lower confidence and reported as suspected local heuristics, not confirmed external DNS observations.
+- **No persistent storage:** each scan is independent; reports are transient unless you explicitly save/share them.
+- **No content access:** TunnelScope does not attempt to bypass geo-restrictions or access streaming service content. It only collects diagnostic network and browser metadata.
+
+See [TunnelScope Provider Privacy Notes](docs/provider-privacy.md) for provider-specific notes.
 
 ---
 
