@@ -72,6 +72,17 @@ func (p apiFakeProbe) Run(ctx context.Context) types.ProbeResult {
 	}
 }
 
+func TestServerRegistersReflection(t *testing.T) {
+	grpcServer := newDiagnosticGRPCServer(NewServer())
+	services := grpcServer.GetServiceInfo()
+	if _, ok := services["diagnostic.DiagnosticService"]; !ok {
+		t.Fatalf("registered services = %#v, want diagnostic.DiagnosticService", services)
+	}
+	if _, ok := services["grpc.reflection.v1alpha.ServerReflection"]; !ok {
+		t.Fatalf("registered services = %#v, want grpc.reflection.v1alpha.ServerReflection", services)
+	}
+}
+
 func TestHealthEndpoint(t *testing.T) {
 	tmpDir := t.TempDir()
 	socketPath := filepath.Join(tmpDir, "test.sock")

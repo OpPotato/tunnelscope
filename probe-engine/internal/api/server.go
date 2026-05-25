@@ -10,6 +10,7 @@ import (
 	"github.com/tunnelscope/probe-engine/pkg/types"
 	pb "github.com/tunnelscope/probe-engine/proto"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/reflection"
 )
 
 const version = "0.1.0"
@@ -40,6 +41,13 @@ func (s *Server) newRunner() scanRunner {
 	return newScanRunner()
 }
 
+func newDiagnosticGRPCServer(service pb.DiagnosticServiceServer) *grpc.Server {
+	grpcServer := grpc.NewServer()
+	pb.RegisterDiagnosticServiceServer(grpcServer, service)
+	reflection.Register(grpcServer)
+	return grpcServer
+}
+
 func (s *Server) Start(socketPath string) error {
 	// Remove existing socket
 	os.Remove(socketPath)
@@ -50,8 +58,7 @@ func (s *Server) Start(socketPath string) error {
 	}
 
 	s.listener = listener
-	s.grpc = grpc.NewServer()
-	pb.RegisterDiagnosticServiceServer(s.grpc, s)
+	s.grpc = newDiagnosticGRPCServer(s)
 
 	go func() {
 		if err := s.grpc.Serve(listener); err != nil {
