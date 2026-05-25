@@ -3,9 +3,11 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
 	"time"
 
-	"github.com/tunnelscope/probe-engine/internal/scan"
 	"github.com/tunnelscope/probe-engine/pkg/types"
 	pb "github.com/tunnelscope/probe-engine/proto"
 	"google.golang.org/grpc/codes"
@@ -21,13 +23,45 @@ func (s *Server) Health(ctx context.Context, req *pb.HealthRequest) (*pb.HealthR
 
 func (s *Server) StartScan(config *pb.ScanConfig, stream pb.DiagnosticService_StartScanServer) error {
 	ctx := stream.Context()
-	scanConfig := convertScanConfigFromProto(config)
-	runner := scan.NewRunner()
-	_, err := runner.Run(ctx, scanConfig, func(ev types.ScanEvent) {
-		if sendErr := stream.Send(convertScanEventToProto(ev)); sendErr != nil {
-			// Stream cancellation is observed through ctx; keep callback non-blocking here.
+	scanConfig, err := convertScanConfigFromProto(config)
+	if err != nil {
+		return status.Error(codes.InvalidArgument, err.Error())
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var sendMu sync.Mutex
+	var firstSendErr error
+	recordSendErr := func(err error) {
+		sendMu.Lock()
+		defer sendMu.Unlock()
+		if firstSendErr == nil {
+			firstSendErr = err
+			cancel()
+		}
+	}
+	getSendErr := func() error {
+		sendMu.Lock()
+		defer sendMu.Unlock()
+		return firstSendErr
+	}
+
+	runner := s.newRunner()
+	_, err = runner.Run(runCtx, scanConfig, func(ev types.ScanEvent) {
+		pbEvent, convertErr := convertScanEventToProto(ev)
+		if convertErr != nil {
+			recordSendErr(convertErr)
+			return
+		}
+		if sendErr := stream.Send(pbEvent); sendErr != nil {
+			recordSendErr(sendErr)
 		}
 	})
+
+	if sendErr := getSendErr(); sendErr != nil && (err == nil || errors.Is(err, context.Canceled)) {
+		return sendErr
+	}
 	return err
 }
 
@@ -37,7 +71,7 @@ func (s *Server) GetReport(ctx context.Context, req *pb.ReportRequest) (*pb.Diag
 
 // --- Conversion helpers ---
 
-func convertScanEventToProto(ev types.ScanEvent) *pb.ScanEvent {
+func convertScanEventToProto(ev types.ScanEvent) (*pb.ScanEvent, error) {
 	pbEv := &pb.ScanEvent{
 		ProbeId:   ev.ProbeID,
 		Type:      string(ev.Type),
@@ -47,19 +81,34 @@ func convertScanEventToProto(ev types.ScanEvent) *pb.ScanEvent {
 		EventType: string(ev.EventType),
 	}
 	if ev.Evidence != nil {
-		pbEv.Evidence = convertEvidenceToProto(ev.Evidence)
+		pbEvidence, err := convertEvidenceToProto(ev.Evidence)
+		if err != nil {
+			return nil, err
+		}
+		pbEv.Evidence = pbEvidence
 	}
 	if ev.Result != nil {
-		pbEv.Result = convertProbeResultToProto(ev.Result)
+		pbResult, err := convertProbeResultToProto(ev.Result)
+		if err != nil {
+			return nil, err
+		}
+		pbEv.Result = pbResult
 	}
 	if ev.Report != nil {
-		pbEv.Report = convertReportToProto(ev.Report)
+		pbReport, err := convertReportToProto(ev.Report)
+		if err != nil {
+			return nil, err
+		}
+		pbEv.Report = pbReport
 	}
-	return pbEv
+	return pbEv, nil
 }
 
-func convertEvidenceToProto(ev *types.Evidence) *pb.Evidence {
-	dataJSON, _ := json.Marshal(ev.Data)
+func convertEvidenceToProto(ev *types.Evidence) (*pb.Evidence, error) {
+	dataJSON, err := json.Marshal(ev.Data)
+	if err != nil {
+		return nil, fmt.Errorf("convert evidence %q data_json: %w", ev.ID, err)
+	}
 	return &pb.Evidence{
 		Id:               ev.ID,
 		ProbeType:        string(ev.ProbeType),
@@ -70,13 +119,17 @@ func convertEvidenceToProto(ev *types.Evidence) *pb.Evidence {
 		ObservationLevel: string(ev.ObservationLevel),
 		Subject:          string(ev.Subject),
 		Summary:          ev.Summary,
-	}
+	}, nil
 }
 
-func convertProbeResultToProto(r *types.ProbeResult) *pb.ProbeResult {
+func convertProbeResultToProto(r *types.ProbeResult) (*pb.ProbeResult, error) {
 	pbEvidence := make([]*pb.Evidence, 0, len(r.Evidence))
 	for i := range r.Evidence {
-		pbEvidence = append(pbEvidence, convertEvidenceToProto(&r.Evidence[i]))
+		pbEv, err := convertEvidenceToProto(&r.Evidence[i])
+		if err != nil {
+			return nil, err
+		}
+		pbEvidence = append(pbEvidence, pbEv)
 	}
 
 	return &pb.ProbeResult{
@@ -89,7 +142,7 @@ func convertProbeResultToProto(r *types.ProbeResult) *pb.ProbeResult {
 		Evidence:    pbEvidence,
 		Warnings:    r.Warnings,
 		Error:       r.Error,
-	}
+	}, nil
 }
 
 func convertFindingToProto(f types.Finding) *pb.Finding {
@@ -134,9 +187,15 @@ func convertScanConfigToProto(c types.ScanConfig) *pb.ScanConfig {
 	}
 }
 
-func convertScanConfigFromProto(config *pb.ScanConfig) types.ScanConfig {
+func convertScanConfigFromProto(config *pb.ScanConfig) (types.ScanConfig, error) {
 	if config == nil {
-		return types.ScanConfig{}
+		return types.ScanConfig{}, nil
+	}
+	if config.GetProbeTimeoutSeconds() < 0 {
+		return types.ScanConfig{}, fmt.Errorf("probe_timeout_seconds must be non-negative")
+	}
+	if config.GetTotalTimeoutSeconds() < 0 {
+		return types.ScanConfig{}, fmt.Errorf("total_timeout_seconds must be non-negative")
 	}
 
 	scanConfig := types.ScanConfig{
@@ -154,13 +213,17 @@ func convertScanConfigFromProto(config *pb.ScanConfig) types.ScanConfig {
 	for _, p := range config.GetProbes() {
 		scanConfig.Probes = append(scanConfig.Probes, types.ProbeType(p))
 	}
-	return scanConfig
+	return scanConfig, nil
 }
 
-func convertReportToProto(r *types.DiagnosticReport) *pb.DiagnosticReport {
+func convertReportToProto(r *types.DiagnosticReport) (*pb.DiagnosticReport, error) {
 	pbEvidence := make([]*pb.Evidence, 0, len(r.Evidence))
 	for _, ev := range r.Evidence {
-		pbEvidence = append(pbEvidence, convertEvidenceToProto(&ev))
+		pbEv, err := convertEvidenceToProto(&ev)
+		if err != nil {
+			return nil, err
+		}
+		pbEvidence = append(pbEvidence, pbEv)
 	}
 
 	pbFindings := make([]*pb.Finding, 0, len(r.Findings))
@@ -170,12 +233,20 @@ func convertReportToProto(r *types.DiagnosticReport) *pb.DiagnosticReport {
 
 	pbProbeResults := make([]*pb.ProbeResult, 0, len(r.ProbeResults))
 	for i := range r.ProbeResults {
-		pbProbeResults = append(pbProbeResults, convertProbeResultToProto(&r.ProbeResults[i]))
+		pbResult, err := convertProbeResultToProto(&r.ProbeResults[i])
+		if err != nil {
+			return nil, err
+		}
+		pbProbeResults = append(pbProbeResults, pbResult)
 	}
 
 	pbObservedSignals := make([]*pb.Evidence, 0, len(r.ObservedSignals))
 	for i := range r.ObservedSignals {
-		pbObservedSignals = append(pbObservedSignals, convertEvidenceToProto(&r.ObservedSignals[i]))
+		pbSignal, err := convertEvidenceToProto(&r.ObservedSignals[i])
+		if err != nil {
+			return nil, err
+		}
+		pbObservedSignals = append(pbObservedSignals, pbSignal)
 	}
 
 	return &pb.DiagnosticReport{
@@ -189,17 +260,21 @@ func convertReportToProto(r *types.DiagnosticReport) *pb.DiagnosticReport {
 		ObservedSignals: pbObservedSignals,
 		Limitations:     r.Limitations,
 		RawJson:         r.RawJSON,
-	}
+	}, nil
 }
 
 // makeReportEvent creates a typed final ScanEvent that carries the report payload.
-func makeReportEvent(r *types.DiagnosticReport) *pb.ScanEvent {
+func makeReportEvent(r *types.DiagnosticReport) (*pb.ScanEvent, error) {
+	pbReport, err := convertReportToProto(r)
+	if err != nil {
+		return nil, err
+	}
 	return &pb.ScanEvent{
 		EventType: string(types.EventScanCompleted),
 		ProbeId:   r.ID,
 		Type:      "report",
 		Status:    string(types.StatusCompleted),
 		Progress:  1.0,
-		Report:    convertReportToProto(r),
-	}
+		Report:    pbReport,
+	}, nil
 }

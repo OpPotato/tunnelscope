@@ -2,17 +2,75 @@ package api
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/tunnelscope/probe-engine/internal/scan"
 	"github.com/tunnelscope/probe-engine/pkg/types"
 	pb "github.com/tunnelscope/probe-engine/proto"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
+
+type fakeStartScanStream struct {
+	grpc.ServerStream
+	ctx    context.Context
+	events []*pb.ScanEvent
+	send   func(*pb.ScanEvent) error
+}
+
+func (s *fakeStartScanStream) Context() context.Context {
+	if s.ctx == nil {
+		return context.Background()
+	}
+	return s.ctx
+}
+
+func (s *fakeStartScanStream) Send(ev *pb.ScanEvent) error {
+	if s.send != nil {
+		return s.send(ev)
+	}
+	s.events = append(s.events, ev)
+	return nil
+}
+
+func (s *fakeStartScanStream) SetHeader(metadata.MD) error  { return nil }
+func (s *fakeStartScanStream) SendHeader(metadata.MD) error { return nil }
+func (s *fakeStartScanStream) SetTrailer(metadata.MD)       {}
+func (s *fakeStartScanStream) SendMsg(any) error            { return nil }
+func (s *fakeStartScanStream) RecvMsg(any) error            { return nil }
+
+type apiFakeProbe struct {
+	name types.ProbeType
+	data map[string]interface{}
+}
+
+func (p apiFakeProbe) Name() types.ProbeType { return p.name }
+
+func (p apiFakeProbe) Run(ctx context.Context) types.ProbeResult {
+	now := time.Unix(100, 0).UTC()
+	return types.ProbeResult{
+		ProbeType:   p.name,
+		Status:      types.ResultCompleted,
+		StartedAt:   now,
+		CompletedAt: now,
+		Evidence: []types.Evidence{{
+			ID:               "ev-" + string(p.name),
+			ProbeType:        p.name,
+			Source:           types.SourceSystem,
+			ObservationLevel: types.ObservationNetworkSignal,
+			Subject:          types.SubjectRoute,
+			Summary:          "fake API probe evidence",
+			Timestamp:        now,
+			Data:             p.data,
+		}},
+	}
+}
 
 func TestHealthEndpoint(t *testing.T) {
 	tmpDir := t.TempDir()
@@ -146,7 +204,10 @@ func TestMakeReportEventUsesReportPayload(t *testing.T) {
 		}},
 	}
 
-	ev := makeReportEvent(report)
+	ev, err := makeReportEvent(report)
+	if err != nil {
+		t.Fatalf("make report event: %v", err)
+	}
 	if ev.GetEventType() != string(types.EventScanCompleted) {
 		t.Fatalf("event type = %q, want %q", ev.GetEventType(), types.EventScanCompleted)
 	}
@@ -155,5 +216,103 @@ func TestMakeReportEventUsesReportPayload(t *testing.T) {
 	}
 	if ev.GetEvidence() != nil {
 		t.Fatal("final report event must not use fake evidence payload")
+	}
+}
+
+func TestStartScanUsesInjectedRunnerFactoryWhileDefaultProbesAreTask5(t *testing.T) {
+	server := NewServer()
+	server.runnerFactory = func() scanRunner {
+		return scan.NewRunner(scan.WithProbeFactory(func(config types.ScanConfig, emit func(types.ScanEvent)) []scan.Probe {
+			return []scan.Probe{apiFakeProbe{name: types.ProbeIP, data: map[string]interface{}{"ok": true}}}
+		}))
+	}
+
+	stream := &fakeStartScanStream{ctx: context.Background()}
+	err := server.StartScan(&pb.ScanConfig{Probes: []string{string(types.ProbeIP)}}, stream)
+	if err != nil {
+		t.Fatalf("StartScan: %v", err)
+	}
+
+	var sawProbeResult bool
+	var sawReport bool
+	for _, ev := range stream.events {
+		if ev.GetResult() != nil && ev.GetResult().GetProbeType() == string(types.ProbeIP) {
+			sawProbeResult = true
+		}
+		if ev.GetReport() != nil && len(ev.GetReport().GetProbeResults()) == 1 {
+			sawReport = true
+		}
+	}
+	if !sawProbeResult {
+		t.Fatal("expected injected runner probe result event")
+	}
+	if !sawReport {
+		t.Fatal("expected final report from injected runner")
+	}
+}
+
+func TestRunStandaloneScanUsesInjectedRunnerFactoryWhileDefaultProbesAreTask5(t *testing.T) {
+	orig := newScanRunner
+	t.Cleanup(func() { newScanRunner = orig })
+	newScanRunner = func() scanRunner {
+		return scan.NewRunner(scan.WithProbeFactory(func(config types.ScanConfig, emit func(types.ScanEvent)) []scan.Probe {
+			return []scan.Probe{apiFakeProbe{name: types.ProbeDNS, data: map[string]interface{}{"ok": true}}}
+		}))
+	}
+
+	report, err := RunStandaloneScan(context.Background(), types.ScanConfig{Probes: []types.ProbeType{types.ProbeDNS}})
+	if err != nil {
+		t.Fatalf("RunStandaloneScan: %v", err)
+	}
+	if report == nil {
+		t.Fatal("expected report")
+	}
+	if len(report.ProbeResults) != 1 {
+		t.Fatalf("probe results = %d, want 1", len(report.ProbeResults))
+	}
+}
+
+func TestStartScanReturnsFirstSendError(t *testing.T) {
+	sendErr := errors.New("send failed")
+	server := NewServer()
+
+	err := server.StartScan(&pb.ScanConfig{}, &fakeStartScanStream{
+		ctx: context.Background(),
+		send: func(*pb.ScanEvent) error {
+			return sendErr
+		},
+	})
+	if !errors.Is(err, sendErr) {
+		t.Fatalf("StartScan error = %v, want %v", err, sendErr)
+	}
+}
+
+func TestConvertScanEventToProtoReturnsMarshalError(t *testing.T) {
+	_, err := convertScanEventToProto(types.ScanEvent{
+		EventType: types.EventProbeCompleted,
+		Evidence: &types.Evidence{
+			ID:        "ev-bad",
+			ProbeType: types.ProbeDNS,
+			Data: map[string]interface{}{
+				"unmarshalable": make(chan int),
+			},
+		},
+	})
+	if err == nil {
+		t.Fatal("expected marshal error")
+	}
+}
+
+func TestStartScanRejectsNegativeTimeouts(t *testing.T) {
+	server := NewServer()
+
+	err := server.StartScan(&pb.ScanConfig{ProbeTimeoutSeconds: -1}, &fakeStartScanStream{ctx: context.Background()})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("probe timeout error code = %v, want %v (err=%v)", status.Code(err), codes.InvalidArgument, err)
+	}
+
+	err = server.StartScan(&pb.ScanConfig{TotalTimeoutSeconds: -1}, &fakeStartScanStream{ctx: context.Background()})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("total timeout error code = %v, want %v (err=%v)", status.Code(err), codes.InvalidArgument, err)
 	}
 }

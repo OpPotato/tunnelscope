@@ -1,24 +1,43 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"os"
 
-	"google.golang.org/grpc"
+	"github.com/tunnelscope/probe-engine/internal/scan"
+	"github.com/tunnelscope/probe-engine/pkg/types"
 	pb "github.com/tunnelscope/probe-engine/proto"
+	"google.golang.org/grpc"
 )
 
 const version = "0.1.0"
 
+type scanRunner interface {
+	Run(context.Context, types.ScanConfig, func(types.ScanEvent)) (*types.DiagnosticReport, error)
+}
+
+var newScanRunner = func() scanRunner {
+	return scan.NewRunner()
+}
+
 type Server struct {
 	pb.UnimplementedDiagnosticServiceServer
-	listener net.Listener
-	grpc     *grpc.Server
+	listener      net.Listener
+	grpc          *grpc.Server
+	runnerFactory func() scanRunner
 }
 
 func NewServer() *Server {
 	return &Server{}
+}
+
+func (s *Server) newRunner() scanRunner {
+	if s.runnerFactory != nil {
+		return s.runnerFactory()
+	}
+	return newScanRunner()
 }
 
 func (s *Server) Start(socketPath string) error {
