@@ -1,13 +1,17 @@
+import Darwin
 import Foundation
 
-struct ProbeEngineManager {
+@MainActor
+final class ProbeEngineManager {
     let binaryPath: String
+
+    private var process: Process?
+    private var socketURL: URL?
 
     init(binaryPath: String? = nil) {
         if let path = binaryPath {
             self.binaryPath = path
         } else {
-            // Resolve relative to this source file so it works regardless of CWD
             let sourceDir = URL(fileURLWithPath: #file).deletingLastPathComponent()
             let projectRoot = sourceDir.deletingLastPathComponent()
             let fromSource = projectRoot.appendingPathComponent("build/probe-engine").path
@@ -28,71 +32,78 @@ struct ProbeEngineManager {
         }
     }
 
-    func runScan() async -> DiagnosticReport? {
-        guard FileManager.default.fileExists(atPath: binaryPath) else {
-            print("Probe engine binary not found at: \(binaryPath)")
-            return nil
+    func start() async throws -> URL {
+        if let process, process.isRunning, let socketURL {
+            return socketURL
         }
+
+        guard FileManager.default.fileExists(atPath: binaryPath) else {
+            throw ProbeEngineManagerError.binaryNotFound(binaryPath)
+        }
+
+        let socketURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tunnelscope-\(UUID().uuidString).sock")
+        try? FileManager.default.removeItem(at: socketURL)
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: binaryPath)
-        process.arguments = ["--run-scan"]
+        process.arguments = []
 
-        let pipe = Pipe()
-        process.standardOutput = pipe
+        var environment = ProcessInfo.processInfo.environment
+        environment["TUNNELSCOPE_SOCKET"] = socketURL.path
+        process.environment = environment
 
-        do {
-            try process.run()
-            process.waitUntilExit()
+        try process.run()
 
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            guard let jsonString = String(data: data, encoding: .utf8) else {
-                print("Failed to read process output")
-                return nil
-            }
+        self.process = process
+        self.socketURL = socketURL
 
-            return parseReport(jsonString: jsonString)
-        } catch {
-            print("Failed to run scan: \(error)")
-            return nil
-        }
+        return socketURL
     }
 
-    private func parseReport(jsonString: String) -> DiagnosticReport? {
-        guard let data = jsonString.data(using: .utf8) else { return nil }
-
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-
-        decoder.dateDecodingStrategy = .custom { decoder in
-            let container = try decoder.singleValueContainer()
-            let dateString = try container.decode(String.self)
-
-            let baseString = dateString.replacingOccurrences(
-                of: "\\.\\d+",
-                with: "",
-                options: .regularExpression
-            )
-
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = TimeZone(secondsFromGMT: 0)
-            formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ssZ"
-            if let date = formatter.date(from: baseString) {
-                return date
-            }
-
-            throw DecodingError.dataCorruptedError(
-                in: container,
-                debugDescription: "Invalid date: \(dateString)"
-            )
+    func stop() {
+        guard let process else {
+            cleanupSocket()
+            return
         }
 
-        do {
-            return try decoder.decode(DiagnosticReport.self, from: data)
-        } catch {
-            print("Failed to parse report: \(error)")
-            return nil
+        if process.isRunning {
+            process.terminate()
+        }
+
+        self.process = nil
+        cleanupSocket()
+    }
+
+    func forceStop() {
+        guard let process else {
+            cleanupSocket()
+            return
+        }
+
+        if process.isRunning {
+            kill(process.processIdentifier, SIGKILL)
+        }
+
+        self.process = nil
+        cleanupSocket()
+    }
+
+    private func cleanupSocket() {
+        if let socketURL {
+            try? FileManager.default.removeItem(at: socketURL)
+        }
+        socketURL = nil
+    }
+}
+
+enum ProbeEngineManagerError: LocalizedError {
+    case binaryNotFound(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .binaryNotFound(let path):
+            return "Probe engine binary not found at: \(path)"
         }
     }
 }

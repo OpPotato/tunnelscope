@@ -1,0 +1,7 @@
+{
+  "accessLevel": "internal",
+  "clients": true,
+  "servers": false,
+  "messages": true,
+  "fileNaming": "dropPath"
+}

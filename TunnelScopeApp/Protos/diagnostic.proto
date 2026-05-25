@@ -1,0 +1,103 @@
+syntax = "proto3";
+
+package diagnostic;
+
+option go_package = "./proto";
+
+service DiagnosticService {
+  rpc StartScan(ScanConfig) returns (stream ScanEvent);
+  rpc GetReport(ReportRequest) returns (DiagnosticReport);
+  rpc Health(HealthRequest) returns (HealthResponse);
+}
+
+message ScanConfig {
+  repeated string probes = 1;
+  bool include_browser_tests = 2;
+  bool include_webrtc_tests = 3;
+  string chrome_path = 4;
+  bool include_webkit_tests = 5;
+  string dns_provider = 6;
+  bool external_providers_enabled = 7;
+  bool local_fallback_enabled = 8;
+  int32 probe_timeout_seconds = 9;
+  int32 total_timeout_seconds = 10;
+}
+
+message ScanEvent {
+  string probe_id = 1;
+  string type = 2;
+  string status = 3;
+  Evidence evidence = 4;
+  string error = 5;
+  float progress = 6;
+  string event_type = 7;
+  ProbeResult result = 8;
+  DiagnosticReport report = 9;
+}
+
+message Evidence {
+  string id = 1;
+  string probe_type = 2;
+  int64 timestamp = 3;
+  string data_json = 4;
+  map<string, string> metadata = 5;
+  string source = 6;
+  string observation_level = 7;
+  string subject = 8;
+  string summary = 9;
+}
+
+message ProbeResult {
+  string probe_type = 1;
+  string status = 2;
+  string provider = 3;
+  int64 started_at = 4;
+  int64 completed_at = 5;
+  int64 duration_ms = 6;
+  repeated Evidence evidence = 7;
+  repeated string warnings = 8;
+  string error = 9;
+}
+
+message ReportRequest {
+  string report_id = 1;
+}
+
+message DiagnosticReport {
+  string report_id = 1;
+  int64 timestamp = 2;
+  ScanConfig config = 3;
+  Summary summary = 4;
+  repeated Finding findings = 5;
+  repeated Evidence evidence = 6;
+  repeated ProbeResult probe_results = 7;
+  repeated Evidence observed_signals = 8;
+  repeated string limitations = 9;
+  string raw_json = 10;
+}
+
+message Summary {
+  string overall_risk = 1;
+  int32 leak_count = 2;
+  int32 mismatch_count = 3;
+  bool vpn_likely = 4;
+}
+
+message Finding {
+  string id = 1;
+  string category = 2;
+  string severity = 3;
+  float confidence = 4;
+  string title = 5;
+  string explanation = 6;
+  repeated string evidence_ids = 7;
+  repeated string correlated_ids = 8;
+  string confidence_basis = 9;
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  bool healthy = 1;
+  string version = 2;
+}
