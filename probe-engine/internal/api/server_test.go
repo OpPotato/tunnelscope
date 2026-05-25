@@ -6,11 +6,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tunnelscope/probe-engine/pkg/types"
+	pb "github.com/tunnelscope/probe-engine/proto"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
-	pb "github.com/tunnelscope/probe-engine/proto"
 )
 
 func TestHealthEndpoint(t *testing.T) {
@@ -82,10 +83,13 @@ func TestStartScan(t *testing.T) {
 			break
 		}
 		eventCount++
-		if ev.GetType() == "report" && ev.GetStatus() == "completed" {
+		if ev.GetEventType() == string(types.EventScanCompleted) && ev.GetStatus() == string(types.StatusCompleted) {
 			finalReportFound = true
-			if ev.GetEvidence() == nil || ev.GetEvidence().GetDataJson() == "" {
-				t.Errorf("final report event missing evidence data_json")
+			if ev.GetReport() == nil {
+				t.Errorf("final report event missing report payload")
+			}
+			if ev.GetEvidence() != nil {
+				t.Errorf("final report event should not use evidence payload")
 			}
 		}
 	}
@@ -123,5 +127,33 @@ func TestGetReportNotImplemented(t *testing.T) {
 	}
 	if status.Code(err) != codes.Unimplemented {
 		t.Errorf("expected code Unimplemented, got %v", status.Code(err))
+	}
+}
+
+func TestMakeReportEventUsesReportPayload(t *testing.T) {
+	report := &types.DiagnosticReport{
+		ID:        "report-1",
+		Timestamp: time.Unix(100, 0).UTC(),
+		Summary:   types.Summary{OverallRisk: types.RiskLow},
+		Evidence: []types.Evidence{{
+			ID:               "ev-1",
+			ProbeType:        types.ProbeDNS,
+			Source:           types.SourceIPAPI,
+			ObservationLevel: types.ObservationConfirmedExternal,
+			Subject:          types.SubjectDNSResolver,
+			Summary:          "resolver observed",
+			Timestamp:        time.Unix(99, 0).UTC(),
+		}},
+	}
+
+	ev := makeReportEvent(report)
+	if ev.GetEventType() != string(types.EventScanCompleted) {
+		t.Fatalf("event type = %q, want %q", ev.GetEventType(), types.EventScanCompleted)
+	}
+	if ev.GetReport() == nil {
+		t.Fatal("expected report payload")
+	}
+	if ev.GetEvidence() != nil {
+		t.Fatal("final report event must not use fake evidence payload")
 	}
 }
