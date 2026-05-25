@@ -5,64 +5,73 @@ import (
 )
 
 // Rule represents a correlation rule
- type Rule struct {
-	 Name    string
-	 Matcher func(e types.Evidence) (types.Finding, bool)
- }
+type Rule struct {
+	Name    string
+	Matcher func(evidence []types.Evidence) []types.Finding
+}
 
- // Engine holds rules and correlates evidence
- type Engine struct {
-	 rules []Rule
- }
+// Engine holds rules and correlates evidence
+type Engine struct {
+	rules []Rule
+}
 
- func NewEngine(rules []Rule) *Engine {
-	 if rules == nil {
-		 return &Engine{rules: DefaultRules()}
-	 }
-	 return &Engine{rules: rules}
- }
+func NewEngine(rules []Rule) *Engine {
+	if rules == nil {
+		return &Engine{rules: DefaultRules()}
+	}
+	return &Engine{rules: rules}
+}
 
- func (e *Engine) Correlate(evidence []types.Evidence) []types.Finding {
-	 findings := make([]types.Finding, 0)
-	 allEvidenceIDs := make([]string, len(evidence))
-	 for i, ev := range evidence {
-		 if ev.ID != "" {
-			 allEvidenceIDs[i] = ev.ID
-			 for _, rule := range e.rules {
-				 if finding, matched := rule.Matcher(ev); matched {
-					 finding.EvidenceIDs = append(finding.EvidenceIDs, ev.ID)
-					 findings = append(findings, finding)
-					 break
-				 }
-			 }
-		 }
-	 }
+func (e *Engine) Correlate(evidence []types.Evidence) []types.Finding {
+	findings := make([]types.Finding, 0)
+	for _, rule := range e.rules {
+		findings = append(findings, rule.Matcher(evidence)...)
+	}
 
-	 // Cross-correlate findings
-	 correlated := make(map[string]bool)
-	 for i := range findings {
-		 for j := range findings {
-			 if i != j {
-				 // Check if evidence IDs overlap
-				 for _, idI := range findings[i].EvidenceIDs {
-					 for _, idJ := range findings[j].EvidenceIDs {
-						 if idI == idJ {
-							 if !correlated[findings[i].ID] {
-								 findings[i].CorrelatedIDs = append(findings[i].CorrelatedIDs, findings[j].ID)
-							 }
-							 if !correlated[findings[j].ID] {
-								 findings[j].CorrelatedIDs = append(findings[j].CorrelatedIDs, findings[i].ID)
-							 }
-						 }
-					 }
-				 }
-			 }
-		 }
-	 }
+	correlateFindings(findings)
 
-	 return findings
- }
+	return findings
+}
 
- func (e *Engine) AddRule(rule Rule) {
-	 e.rules = append(e.rules, rule)
- }
+func (e *Engine) AddRule(rule Rule) {
+	e.rules = append(e.rules, rule)
+}
+
+func correlateFindings(findings []types.Finding) {
+	for i := range findings {
+		for j := i + 1; j < len(findings); j++ {
+			if !sharesEvidence(findings[i], findings[j]) {
+				continue
+			}
+			findings[i].CorrelatedIDs = appendUnique(findings[i].CorrelatedIDs, findings[j].ID)
+			findings[j].CorrelatedIDs = appendUnique(findings[j].CorrelatedIDs, findings[i].ID)
+		}
+	}
+}
+
+func sharesEvidence(a, b types.Finding) bool {
+	seen := make(map[string]struct{}, len(a.EvidenceIDs))
+	for _, id := range a.EvidenceIDs {
+		if id != "" {
+			seen[id] = struct{}{}
+		}
+	}
+	for _, id := range b.EvidenceIDs {
+		if _, ok := seen[id]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func appendUnique(values []string, value string) []string {
+	if value == "" {
+		return values
+	}
+	for _, existing := range values {
+		if existing == value {
+			return values
+		}
+	}
+	return append(values, value)
+}

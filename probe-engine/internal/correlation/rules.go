@@ -2,7 +2,8 @@ package correlation
 
 import (
 	"fmt"
-	"time"
+	"net"
+	"sort"
 
 	"github.com/tunnelscope/probe-engine/pkg/types"
 )
@@ -10,64 +11,304 @@ import (
 func DefaultRules() []Rule {
 	return []Rule{
 		{
-			Name: "dns_leak",
-			Matcher: func(e types.Evidence) (types.Finding, bool) {
-				if e.ProbeType != types.ProbeDNS {
-					return types.Finding{}, false
-				}
-				resolvers, ok := e.Data["system_resolvers"].([]string)
-				if !ok {
-					return types.Finding{}, false
-				}
-				// Multiple resolvers could indicate a DNS leak
-				if len(resolvers) > 1 {
-					return types.Finding{
-						ID:          fmt.Sprintf("finding-dns-%d", time.Now().UnixNano()),
-						Category:    types.CategoryDNSLeak,
-						Severity:    types.SeverityWarning,
-						Confidence:  0.7,
-						Title:       "Multiple DNS resolvers detected",
-						Explanation: fmt.Sprintf("Detected %d system resolvers. This could indicate split-DNS configuration.", len(resolvers)),
-					}, true
-				}
-				return types.Finding{}, false
-			},
+			Name:    "webrtc_public_ip_differs_from_external_ip",
+			Matcher: webRTCLeakFindings,
 		},
 		{
-			Name: "ip_mismatch",
-			Matcher: func(e types.Evidence) (types.Finding, bool) {
-				if e.ProbeType != types.ProbeIP {
-					return types.Finding{}, false
-				}
-				return types.Finding{
-					ID:          fmt.Sprintf("finding-ip-%d", time.Now().UnixNano()),
-					Category:    types.CategoryIPMismatch,
-					Severity:    types.SeverityInfo,
-					Confidence:  0.5,
-					Title:       "IP address detected",
-					Explanation: "External IP address was successfully retrieved.",
-				}, true
-			},
+			Name:    "browser_timezone_differs_from_ip_timezone",
+			Matcher: browserTimezoneMismatchFindings,
 		},
 		{
-			Name: "vpn_detected",
-			Matcher: func(e types.Evidence) (types.Finding, bool) {
-				if e.ProbeType != types.ProbeRoute {
-					return types.Finding{}, false
-				}
-				vpnLikely, ok := e.Data["vpn_likely"].(bool)
-				if !ok || !vpnLikely {
-					return types.Finding{}, false
-				}
-				return types.Finding{
-					ID:          fmt.Sprintf("finding-vpn-%d", time.Now().UnixNano()),
-					Category:    types.CategoryVPNDetected,
-					Severity:    types.SeverityInfo,
-					Confidence:  0.8,
-					Title:       "VPN likely detected",
-					Explanation: "VPN-like network interfaces were detected on the system.",
-				}, true
-			},
+			Name:    "confirmed_dns_resolvers_observed",
+			Matcher: confirmedDNSResolverFindings,
+		},
+		{
+			Name:    "vpn_detected_from_route",
+			Matcher: vpnDetectedFindings,
 		},
 	}
+}
+
+func webRTCLeakFindings(evidence []types.Evidence) []types.Finding {
+	external := externalIPs(evidence)
+	candidates := publicWebRTCIps(evidence)
+	if len(external) == 0 || len(candidates) == 0 {
+		return nil
+	}
+
+	externalSet := setFrom(external)
+	differing := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		if _, ok := externalSet[candidate]; !ok {
+			differing = append(differing, candidate)
+		}
+	}
+	if len(differing) == 0 {
+		return nil
+	}
+
+	confidence := webRTCLeakConfidence(evidence)
+	severity := types.SeverityWarning
+	if confidence >= 0.9 {
+		severity = types.SeverityCritical
+	}
+
+	return []types.Finding{{
+		ID:              "finding-webrtc-public-ip-mismatch",
+		Category:        types.CategoryWebRTCLeak,
+		Severity:        severity,
+		Confidence:      confidence,
+		Title:           "WebRTC public candidate differs from external IP",
+		Explanation:     fmt.Sprintf("WebRTC exposed public candidate IP(s) %s while external IP evidence observed %s.", joinStrings(differing), joinStrings(external)),
+		EvidenceIDs:     idsForSubjects(evidence, types.SubjectExternalIP, types.SubjectWebRTCICE),
+		ConfidenceBasis: "Compares browser-observed WebRTC public ICE candidates with network-observed external IP evidence; a differing public candidate is an explicit cross-signal mismatch.",
+	}}
+}
+
+func browserTimezoneMismatchFindings(evidence []types.Evidence) []types.Finding {
+	browserTZ := browserTimezone(evidence)
+	ipTZ := ipTimezone(evidence)
+	if browserTZ == "" || ipTZ == "" || browserTZ == ipTZ {
+		return nil
+	}
+
+	return []types.Finding{{
+		ID:              "finding-browser-timezone-mismatch",
+		Category:        types.CategoryBrowserFingerprint,
+		Severity:        types.SeverityWarning,
+		Confidence:      0.6,
+		Title:           "Browser timezone differs from IP timezone",
+		Explanation:     fmt.Sprintf("Browser timezone %q differs from external IP timezone %q.", browserTZ, ipTZ),
+		EvidenceIDs:     idsForSubjects(evidence, types.SubjectBrowserFingerprint, types.SubjectExternalIP),
+		ConfidenceBasis: "Compares browser fingerprint timezone to timezone metadata reported with external IP evidence.",
+	}}
+}
+
+func confirmedDNSResolverFindings(evidence []types.Evidence) []types.Finding {
+	resolvers := confirmedDNSResolvers(evidence)
+	if len(resolvers) == 0 {
+		return nil
+	}
+
+	return []types.Finding{{
+		ID:              "finding-confirmed-dns-resolvers",
+		Category:        types.CategoryDNSLeak,
+		Severity:        types.SeverityInfo,
+		Confidence:      0.75,
+		Title:           "DNS resolver externally observed",
+		Explanation:     fmt.Sprintf("External DNS observation reported resolver IP(s) %s. No leak is inferred without an expected resolver or VPN context to compare against.", joinStrings(resolvers)),
+		EvidenceIDs:     idsForSubjects(evidence, types.SubjectDNSResolver),
+		ConfidenceBasis: "Confirmed external DNS resolver evidence is reported as an observed signal only; leak classification requires a mismatch against expected resolver context.",
+	}}
+}
+
+func vpnDetectedFindings(evidence []types.Evidence) []types.Finding {
+	for _, ev := range evidence {
+		if ev.ProbeType != types.ProbeRoute && ev.Subject != types.SubjectRoute {
+			continue
+		}
+		if !boolValue(ev.Data, "vpn_likely") {
+			continue
+		}
+
+		return []types.Finding{{
+			ID:              "finding-vpn-detected",
+			Category:        types.CategoryVPNDetected,
+			Severity:        types.SeverityInfo,
+			Confidence:      0.8,
+			Title:           "VPN likely detected",
+			Explanation:     "VPN-like route or interface evidence was detected. This is context for interpreting leaks, not itself a leak.",
+			EvidenceIDs:     []string{ev.ID},
+			ConfidenceBasis: "Route evidence explicitly marked vpn_likely based on local interface or route heuristics.",
+		}}
+	}
+	return nil
+}
+
+func externalIPs(evidence []types.Evidence) []string {
+	values := make([]string, 0)
+	for _, ev := range evidence {
+		if ev.ObservationLevel == types.ObservationNotTested {
+			continue
+		}
+		if ev.ProbeType != types.ProbeIP && ev.Subject != types.SubjectExternalIP {
+			continue
+		}
+		values = append(values, stringField(ev.Data, "ip"))
+		values = append(values, stringField(ev.Data, "query"))
+		values = append(values, stringField(ev.Data, "external_ip"))
+	}
+	return uniquePublicIPs(values)
+}
+
+func publicWebRTCIps(evidence []types.Evidence) []string {
+	values := make([]string, 0)
+	for _, ev := range evidence {
+		if ev.ObservationLevel == types.ObservationNotTested {
+			continue
+		}
+		if ev.ProbeType != types.ProbeWebRTC && ev.Subject != types.SubjectWebRTCICE {
+			continue
+		}
+		values = append(values, stringSliceField(ev.Data, "public_candidate_ips")...)
+	}
+	return uniquePublicIPs(values)
+}
+
+func confirmedDNSResolvers(evidence []types.Evidence) []string {
+	values := make([]string, 0)
+	for _, ev := range evidence {
+		if ev.ProbeType != types.ProbeDNS && ev.Subject != types.SubjectDNSResolver {
+			continue
+		}
+		if ev.ObservationLevel != types.ObservationConfirmedExternal {
+			continue
+		}
+		values = append(values, stringSliceField(ev.Data, "resolver_ips")...)
+	}
+	return uniquePublicIPs(values)
+}
+
+func browserTimezone(evidence []types.Evidence) string {
+	for _, ev := range evidence {
+		if ev.ObservationLevel == types.ObservationNotTested {
+			continue
+		}
+		if ev.ProbeType != types.ProbeBrowser && ev.Subject != types.SubjectBrowserFingerprint {
+			continue
+		}
+		if value := stringField(ev.Data, "timezone"); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func ipTimezone(evidence []types.Evidence) string {
+	for _, ev := range evidence {
+		if ev.ObservationLevel == types.ObservationNotTested {
+			continue
+		}
+		if ev.ProbeType != types.ProbeIP && ev.Subject != types.SubjectExternalIP {
+			continue
+		}
+		if value := stringField(ev.Data, "timezone"); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func webRTCLeakConfidence(evidence []types.Evidence) float64 {
+	confidence := 0.75
+	for _, ev := range evidence {
+		switch ev.ObservationLevel {
+		case types.ObservationConfirmedExternal:
+			confidence += 0.1
+		case types.ObservationBrowserSignal, types.ObservationNetworkSignal:
+			confidence += 0.05
+		}
+	}
+	if confidence > 0.95 {
+		return 0.95
+	}
+	return confidence
+}
+
+func idsForSubjects(evidence []types.Evidence, subjects ...types.EvidenceSubject) []string {
+	wanted := make(map[types.EvidenceSubject]struct{}, len(subjects))
+	for _, subject := range subjects {
+		wanted[subject] = struct{}{}
+	}
+
+	ids := make([]string, 0, len(evidence))
+	for _, ev := range evidence {
+		if _, ok := wanted[ev.Subject]; ok && ev.ID != "" {
+			ids = append(ids, ev.ID)
+		}
+	}
+	return ids
+}
+
+func stringField(data map[string]interface{}, key string) string {
+	if data == nil {
+		return ""
+	}
+	value, ok := data[key].(string)
+	if !ok {
+		return ""
+	}
+	return value
+}
+
+func stringSliceField(data map[string]interface{}, key string) []string {
+	if data == nil {
+		return nil
+	}
+
+	switch values := data[key].(type) {
+	case []string:
+		return values
+	case []interface{}:
+		result := make([]string, 0, len(values))
+		for _, value := range values {
+			if s, ok := value.(string); ok {
+				result = append(result, s)
+			}
+		}
+		return result
+	default:
+		return nil
+	}
+}
+
+func boolValue(data map[string]interface{}, key string) bool {
+	if data == nil {
+		return false
+	}
+	value, ok := data[key].(bool)
+	return ok && value
+}
+
+func uniquePublicIPs(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		if value == "" || !isPublicIP(value) {
+			continue
+		}
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		result = append(result, value)
+	}
+	sort.Strings(result)
+	return result
+}
+
+func isPublicIP(value string) bool {
+	ip := net.ParseIP(value)
+	if ip == nil {
+		return false
+	}
+	return !ip.IsUnspecified() && !ip.IsLoopback() && !ip.IsPrivate() && !ip.IsLinkLocalUnicast() && !ip.IsLinkLocalMulticast() && !ip.IsMulticast()
+}
+
+func setFrom(values []string) map[string]struct{} {
+	result := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		result[value] = struct{}{}
+	}
+	return result
+}
+
+func joinStrings(values []string) string {
+	if len(values) == 0 {
+		return "(none)"
+	}
+	if len(values) == 1 {
+		return values[0]
+	}
+	return fmt.Sprintf("%v", values)
 }

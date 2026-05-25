@@ -27,6 +27,23 @@ func TestBuildReport(t *testing.T) {
 	}
 }
 
+func TestBuildReportIncludesObservedSignalsAndLimitations(t *testing.T) {
+	evidence := []types.Evidence{{
+		ID:               "ev-1",
+		Subject:          types.SubjectQUICPath,
+		ObservationLevel: types.ObservationNotTested,
+		Summary:          "QUIC path inference not tested",
+	}}
+	findings := []types.Finding{}
+	r := BuildReport(types.ScanConfig{}, evidence, findings)
+	if len(r.ObservedSignals) != 1 {
+		t.Fatalf("observed signals = %d, want 1", len(r.ObservedSignals))
+	}
+	if len(r.Limitations) == 0 {
+		t.Fatal("expected limitation for not-tested evidence")
+	}
+}
+
 func TestSummaryRiskLevels(t *testing.T) {
 	tests := []struct {
 		name      string

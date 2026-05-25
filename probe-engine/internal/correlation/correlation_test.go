@@ -6,14 +6,16 @@ import (
 	"github.com/tunnelscope/probe-engine/pkg/types"
 )
 
-func TestDNSLeakRule(t *testing.T) {
+func TestConfirmedDNSResolverRuleIsInformational(t *testing.T) {
 	engine := NewEngine(nil)
 	evidence := []types.Evidence{
 		{
-			ID:        "dns-1",
-			ProbeType: types.ProbeDNS,
+			ID:               "dns-1",
+			ProbeType:        types.ProbeDNS,
+			ObservationLevel: types.ObservationConfirmedExternal,
+			Subject:          types.SubjectDNSResolver,
 			Data: map[string]interface{}{
-				"system_resolvers": []string{"192.168.1.1", "8.8.8.8"},
+				"resolver_ips": []string{"1.1.1.1"},
 			},
 		},
 	}
@@ -27,16 +29,19 @@ func TestDNSLeakRule(t *testing.T) {
 	for _, f := range findings {
 		if f.Category == types.CategoryDNSLeak {
 			found = true
-			if f.Severity != types.SeverityWarning {
-				t.Errorf("expected severity warning, got %s", f.Severity)
+			if f.Severity != types.SeverityInfo {
+				t.Errorf("expected severity info, got %s", f.Severity)
 			}
 			if !contains(f.EvidenceIDs, "dns-1") {
 				t.Error("expected evidence ID dns-1 in finding")
 			}
+			if f.ConfidenceBasis == "" {
+				t.Error("expected confidence basis")
+			}
 		}
 	}
 	if !found {
-		t.Error("expected DNS leak finding not found")
+		t.Error("expected DNS resolver finding not found")
 	}
 }
 
@@ -84,10 +89,12 @@ func TestCorrelatedIDs(t *testing.T) {
 	// Evidence that matches multiple rules
 	evidence := []types.Evidence{
 		{
-			ID:        "multi-1",
-			ProbeType: types.ProbeDNS,
+			ID:               "multi-1",
+			ProbeType:        types.ProbeDNS,
+			ObservationLevel: types.ObservationConfirmedExternal,
+			Subject:          types.SubjectDNSResolver,
 			Data: map[string]interface{}{
-				"system_resolvers": []string{"192.168.1.1", "8.8.8.8"},
+				"resolver_ips": []string{"1.1.1.1"},
 			},
 		},
 		{
@@ -109,6 +116,68 @@ func TestCorrelatedIDs(t *testing.T) {
 		if len(f.EvidenceIDs) == 0 {
 			t.Error("expected evidence IDs in finding")
 		}
+	}
+}
+
+func TestNoIPMismatchFindingForIPPresenceOnly(t *testing.T) {
+	evidence := []types.Evidence{{
+		ID:               "ip-1",
+		ProbeType:        types.ProbeIP,
+		Source:           types.SourceSystem,
+		ObservationLevel: types.ObservationNetworkSignal,
+		Subject:          types.SubjectExternalIP,
+		Summary:          "External IP observed",
+		Data:             map[string]interface{}{"ip": "8.8.8.8", "country": "GB"},
+	}}
+	findings := NewEngine(nil).Correlate(evidence)
+	if len(findings) != 0 {
+		t.Fatalf("findings = %#v, want none", findings)
+	}
+}
+
+func TestNoDNSLeakForMultipleResolversLocalOnly(t *testing.T) {
+	evidence := []types.Evidence{{
+		ID:               "dns-1",
+		ProbeType:        types.ProbeDNS,
+		Source:           types.SourceLocalHeuristic,
+		ObservationLevel: types.ObservationSuspectedLocal,
+		Subject:          types.SubjectDNSResolver,
+		Summary:          "Multiple local resolvers",
+		Data:             map[string]interface{}{"resolver_ips": []string{"1.1.1.1", "8.8.8.8"}},
+	}}
+	findings := NewEngine(nil).Correlate(evidence)
+	if len(findings) != 0 {
+		t.Fatalf("findings = %#v, want none", findings)
+	}
+}
+
+func TestWebRTCLeakWhenPublicCandidateDiffersFromExternalIP(t *testing.T) {
+	evidence := []types.Evidence{
+		{
+			ID:               "ip-1",
+			ProbeType:        types.ProbeIP,
+			Subject:          types.SubjectExternalIP,
+			ObservationLevel: types.ObservationNetworkSignal,
+			Data:             map[string]interface{}{"ip": "8.8.8.8"},
+		},
+		{
+			ID:               "rtc-1",
+			ProbeType:        types.ProbeWebRTC,
+			Subject:          types.SubjectWebRTCICE,
+			ObservationLevel: types.ObservationBrowserSignal,
+			Source:           types.SourceChrome,
+			Data:             map[string]interface{}{"public_candidate_ips": []string{"1.1.1.1"}},
+		},
+	}
+	findings := NewEngine(nil).Correlate(evidence)
+	if len(findings) != 1 {
+		t.Fatalf("findings = %d, want 1", len(findings))
+	}
+	if findings[0].Category != types.CategoryWebRTCLeak {
+		t.Fatalf("category = %q", findings[0].Category)
+	}
+	if findings[0].ConfidenceBasis == "" {
+		t.Fatal("expected confidence basis")
 	}
 }
 
