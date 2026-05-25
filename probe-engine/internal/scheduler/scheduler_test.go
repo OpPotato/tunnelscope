@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -267,5 +268,30 @@ func TestSchedulerHonorsCancellation(t *testing.T) {
 	_ = sched.Run(ctx, types.ScanConfig{ProbeTimeout: time.Second})
 	if !sawFailed {
 		t.Fatal("expected failed event after cancellation")
+	}
+}
+
+func TestSchedulerSerializesHandlerCalls(t *testing.T) {
+	const probeCount = 25
+	var inHandler atomic.Bool
+	var sawConcurrent atomic.Bool
+
+	sched := NewScheduler(func(ev types.ScanEvent) {
+		if !inHandler.CompareAndSwap(false, true) {
+			sawConcurrent.Store(true)
+			return
+		}
+		time.Sleep(time.Millisecond)
+		inHandler.Store(false)
+	})
+	for i := 0; i < probeCount; i++ {
+		sched.RegisterProbe(fakeResultProbe{name: types.ProbeDNS})
+	}
+
+	if err := sched.Run(context.Background(), types.ScanConfig{}); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if sawConcurrent.Load() {
+		t.Fatal("handler was called concurrently")
 	}
 }

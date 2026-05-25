@@ -43,7 +43,18 @@ func (r *Runner) Run(
 		emit = func(types.ScanEvent) {}
 	}
 
-	emit(types.ScanEvent{EventType: types.EventScanStarted, Progress: 0})
+	runCtx := ctx
+	cancel := func() {}
+	if config.TotalTimeout > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, config.TotalTimeout)
+	}
+	defer cancel()
+
+	emit(types.ScanEvent{
+		EventType: types.EventScanStarted,
+		Status:    types.StatusStarted,
+		Progress:  0,
+	})
 
 	var mu sync.Mutex
 	probeResults := make([]types.ProbeResult, 0)
@@ -63,7 +74,16 @@ func (r *Runner) Run(
 		sched.RegisterProbe(probe)
 	}
 
-	if err := sched.Run(ctx, config); err != nil {
+	if err := sched.Run(runCtx, config); err != nil {
+		return nil, err
+	}
+	if err := runCtx.Err(); err != nil {
+		emit(types.ScanEvent{
+			EventType: types.EventScanCancelled,
+			Status:    types.StatusFailed,
+			Error:     err.Error(),
+			Progress:  1,
+		})
 		return nil, err
 	}
 
@@ -77,7 +97,12 @@ func (r *Runner) Run(
 	report.ProbeResults = collectedResults
 	report.ObservedSignals = collectedEvidence
 
-	emit(types.ScanEvent{EventType: types.EventScanCompleted, Report: report, Progress: 1})
+	emit(types.ScanEvent{
+		EventType: types.EventScanCompleted,
+		Status:    types.StatusCompleted,
+		Report:    report,
+		Progress:  1,
+	})
 
 	return report, nil
 }

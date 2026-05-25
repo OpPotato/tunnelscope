@@ -44,13 +44,29 @@ func (s *Scheduler) Run(ctx context.Context, config types.ScanConfig) error {
 		s.mu.Unlock()
 	}()
 
+	events := make(chan types.ScanEvent, len(registered)*2+1)
+	dispatchDone := make(chan struct{})
+	go func() {
+		defer close(dispatchDone)
+		for ev := range events {
+			if s.handler != nil {
+				s.handler(ev)
+			}
+		}
+	}()
+	emit := func(ev types.ScanEvent) { events <- ev }
+	defer func() {
+		close(events)
+		<-dispatchDone
+	}()
+
 	selected := make([]Probe, 0, len(registered))
 	for _, probe := range registered {
 		if isProbeSelected(probe.Name(), config.Probes) {
 			selected = append(selected, probe)
 			continue
 		}
-		s.emit(types.ScanEvent{
+		emit(types.ScanEvent{
 			EventType: types.EventProbeSkipped,
 			ProbeID:   probeEventID(probe.Name()),
 			Type:      probe.Name(),
@@ -81,11 +97,11 @@ func (s *Scheduler) Run(ctx context.Context, config types.ScanConfig) error {
 			completedMu.Unlock()
 
 			if err := ctx.Err(); err != nil {
-				s.emitFailure(p.Name(), err, progress)
+				emitFailure(emit, p.Name(), err, progress)
 				return
 			}
 
-			s.emit(types.ScanEvent{
+			emit(types.ScanEvent{
 				EventType: types.EventProbeStarted,
 				ProbeID:   probeEventID(p.Name()),
 				Type:      p.Name(),
@@ -112,7 +128,7 @@ func (s *Scheduler) Run(ctx context.Context, config types.ScanConfig) error {
 			progress = float64(completed) / float64(len(selected))
 			completedMu.Unlock()
 
-			s.emit(resultEvent(p.Name(), result, progress))
+			emit(resultEvent(p.Name(), result, progress))
 		}(probe)
 	}
 
@@ -120,19 +136,13 @@ func (s *Scheduler) Run(ctx context.Context, config types.ScanConfig) error {
 	return nil
 }
 
-func (s *Scheduler) emit(ev types.ScanEvent) {
-	if s.handler != nil {
-		s.handler(ev)
-	}
-}
-
-func (s *Scheduler) emitFailure(probeType types.ProbeType, err error, progress float64) {
+func emitFailure(emit func(types.ScanEvent), probeType types.ProbeType, err error, progress float64) {
 	result := types.ProbeResult{
 		ProbeType: probeType,
 		Status:    types.ResultFailed,
 		Error:     err.Error(),
 	}
-	s.emit(resultEvent(probeType, result, progress))
+	emit(resultEvent(probeType, result, progress))
 }
 
 func isProbeSelected(probeType types.ProbeType, selected []types.ProbeType) bool {
