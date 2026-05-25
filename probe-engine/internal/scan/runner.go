@@ -5,6 +5,10 @@ import (
 	"sync"
 
 	"github.com/tunnelscope/probe-engine/internal/correlation"
+	"github.com/tunnelscope/probe-engine/internal/probes/dns"
+	"github.com/tunnelscope/probe-engine/internal/probes/ip"
+	"github.com/tunnelscope/probe-engine/internal/probes/quic"
+	"github.com/tunnelscope/probe-engine/internal/probes/route"
 	"github.com/tunnelscope/probe-engine/internal/report"
 	"github.com/tunnelscope/probe-engine/internal/scheduler"
 	"github.com/tunnelscope/probe-engine/pkg/types"
@@ -108,5 +112,10 @@ func (r *Runner) Run(
 }
 
 func defaultProbeFactory(config types.ScanConfig, emit func(types.ScanEvent)) []Probe {
-	return nil
+	return []Probe{
+		dns.NewProbe(),
+		ip.NewProbe(),
+		route.NewProbe(),
+		quic.NewProbe(),
+	}
 }

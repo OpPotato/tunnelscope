@@ -1,6 +1,7 @@
 package route
 
 import (
+	"context"
 	"testing"
 
 	"github.com/tunnelscope/probe-engine/pkg/types"
@@ -10,6 +11,24 @@ func TestProbeName(t *testing.T) {
 	p := NewProbe()
 	if p.Name() != types.ProbeRoute {
 		t.Errorf("expected name %s, got %s", types.ProbeRoute, p.Name())
+	}
+}
+
+func TestRunReturnsProbeResultWithEvidence(t *testing.T) {
+	p := NewProbe()
+
+	result := p.Run(context.Background())
+	if result.Status != types.ResultCompleted && result.Status != types.ResultDegraded {
+		t.Fatalf("status = %q error=%q", result.Status, result.Error)
+	}
+	if len(result.Evidence) == 0 {
+		t.Fatal("expected evidence")
+	}
+	if result.Evidence[0].Source == "" {
+		t.Fatal("expected evidence source")
+	}
+	if result.Evidence[0].Subject == "" {
+		t.Fatal("expected evidence subject")
 	}
 }
 
