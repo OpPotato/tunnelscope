@@ -45,14 +45,87 @@ typealias Evidence = EvidenceModel
 
 extension DiagnosticReportModel {
     init(proto: Diagnostic_DiagnosticReport) {
-        self.id = proto.reportID
-        self.timestamp = Date(timeIntervalSince1970: TimeInterval(proto.timestamp))
-        self.summary = SummaryModel(proto: proto.summary)
-        self.findings = proto.findings.map(FindingModel.init(proto:))
-        self.observedSignals = proto.observedSignals.map(EvidenceModel.init(proto:))
-        self.limitations = proto.limitations
-        self.rawJSON = proto.rawJson
+        let id = proto.reportID
+        let timestamp = Date(timeIntervalSince1970: TimeInterval(proto.timestamp))
+        let summary = SummaryModel(proto: proto.summary)
+        let findings = proto.findings.map(FindingModel.init(proto:))
+        let observedSignals = proto.observedSignals.map(EvidenceModel.init(proto:))
+        let limitations = proto.limitations
+
+        self.id = id
+        self.timestamp = timestamp
+        self.summary = summary
+        self.findings = findings
+        self.observedSignals = observedSignals
+        self.limitations = limitations
+        self.rawJSON = Self.rawJSON(
+            preferredRawJSON: proto.rawJson,
+            id: id,
+            timestamp: timestamp,
+            summary: summary,
+            findings: findings,
+            observedSignals: observedSignals,
+            limitations: limitations
+        )
     }
+
+    private static func rawJSON(
+        preferredRawJSON: String,
+        id: String,
+        timestamp: Date,
+        summary: SummaryModel,
+        findings: [FindingModel],
+        observedSignals: [EvidenceModel],
+        limitations: [String]
+    ) -> String {
+        let trimmedRawJSON = preferredRawJSON.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedRawJSON.isEmpty {
+            return preferredRawJSON
+        }
+
+        let payload = RawDiagnosticReportPayload(
+            id: id,
+            timestamp: timestamp,
+            summary: summary,
+            findings: findings,
+            observedSignals: observedSignals,
+            limitations: limitations
+        )
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys]
+
+        do {
+            let data = try encoder.encode(payload)
+            return String(data: data, encoding: .utf8) ?? #"{"error":"failed to encode diagnostic report"}"#
+        } catch {
+            return rawJSONErrorObject(error)
+        }
+    }
+
+    private static func rawJSONErrorObject(_ error: Error) -> String {
+        let payload = [
+            "error": "failed to encode diagnostic report",
+            "detail": error.localizedDescription,
+        ]
+        guard
+            let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+            let json = String(data: data, encoding: .utf8)
+        else {
+            return #"{"error":"failed to encode diagnostic report"}"#
+        }
+        return json
+    }
+}
+
+private struct RawDiagnosticReportPayload: Encodable {
+    let id: String
+    let timestamp: Date
+    let summary: SummaryModel
+    let findings: [FindingModel]
+    let observedSignals: [EvidenceModel]
+    let limitations: [String]
 }
 
 extension SummaryModel {

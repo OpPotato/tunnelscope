@@ -33,8 +33,11 @@ final class ProbeEngineManager {
     }
 
     func start() async throws -> URL {
-        if let process, process.isRunning, let socketURL {
-            return socketURL
+        if let process {
+            if process.isRunning, let socketURL {
+                return socketURL
+            }
+            clearProcessIfTerminated(process)
         }
 
         guard FileManager.default.fileExists(atPath: binaryPath) else {
@@ -69,10 +72,13 @@ final class ProbeEngineManager {
 
         if process.isRunning {
             process.terminate()
+            if !waitForExit(process, timeout: .milliseconds(750)) {
+                kill(process.processIdentifier, SIGKILL)
+                _ = waitForExit(process, timeout: .milliseconds(750))
+            }
         }
 
-        self.process = nil
-        cleanupSocket()
+        clearProcessIfTerminated(process)
     }
 
     func forceStop() {
@@ -83,10 +89,27 @@ final class ProbeEngineManager {
 
         if process.isRunning {
             kill(process.processIdentifier, SIGKILL)
+            _ = waitForExit(process, timeout: .milliseconds(750))
         }
 
-        self.process = nil
-        cleanupSocket()
+        clearProcessIfTerminated(process)
+    }
+
+    private func waitForExit(_ process: Process, timeout: Duration) -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while process.isRunning && ContinuousClock.now < deadline {
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        return !process.isRunning
+    }
+
+    private func clearProcessIfTerminated(_ process: Process) {
+        guard !process.isRunning else { return }
+        process.waitUntilExit()
+        if self.process === process {
+            self.process = nil
+            cleanupSocket()
+        }
     }
 
     private func cleanupSocket() {

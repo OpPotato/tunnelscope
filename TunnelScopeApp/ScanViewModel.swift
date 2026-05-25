@@ -11,26 +11,34 @@ final class ScanViewModel: ObservableObject {
     private let engineManager = ProbeEngineManager()
     private var diagnosticClient: DiagnosticClient?
     private var scanTask: Task<Void, Never>?
+    private var scanSessionID: UUID?
 
     func startScan() {
         guard !isScanning else { return }
 
+        let sessionID = UUID()
+        scanSessionID = sessionID
         isScanning = true
         progress = 0
         currentReport = nil
         rawJSON = nil
         error = nil
 
-        scanTask = Task {
+        scanTask = Task { [sessionID] in
             do {
                 let socketURL = try await engineManager.start()
+                guard ownsSession(sessionID) else { return }
+
                 let client = DiagnosticClient(socketPath: socketURL.path)
                 diagnosticClient = client
 
                 try await waitForHealthyEngine(client: client)
+                guard ownsSession(sessionID) else { return }
 
                 let config = defaultScanConfig()
                 for try await event in client.startScan(config: config) {
+                    guard ownsSession(sessionID) else { break }
+
                     progress = Double(event.progress)
 
                     if !event.error.isEmpty {
@@ -48,27 +56,48 @@ final class ScanViewModel: ObservableObject {
                     }
                 }
 
-                progress = max(progress, 1.0)
-                isScanning = false
-                engineManager.stop()
+                finishScan(sessionID: sessionID, markComplete: true)
             } catch is CancellationError {
-                isScanning = false
-                engineManager.stop()
+                finishScan(sessionID: sessionID, markComplete: false)
             } catch {
-                self.error = error.localizedDescription
-                isScanning = false
-                engineManager.forceStop()
+                failScan(sessionID: sessionID, error: error)
             }
-
-            diagnosticClient = nil
-            scanTask = nil
         }
     }
 
     func stopScan() {
+        guard let sessionID = scanSessionID else { return }
         scanTask?.cancel()
+        finishScan(sessionID: sessionID, markComplete: false)
+    }
+
+    private func ownsSession(_ sessionID: UUID) -> Bool {
+        scanSessionID == sessionID
+    }
+
+    private func finishScan(sessionID: UUID, markComplete: Bool) {
+        guard ownsSession(sessionID) else { return }
+
         engineManager.stop()
+
+        if markComplete {
+            progress = max(progress, 1.0)
+        }
         isScanning = false
+        diagnosticClient = nil
+        scanTask = nil
+        scanSessionID = nil
+    }
+
+    private func failScan(sessionID: UUID, error: Error) {
+        guard ownsSession(sessionID) else { return }
+
+        engineManager.forceStop()
+        self.error = error.localizedDescription
+        isScanning = false
+        diagnosticClient = nil
+        scanTask = nil
+        scanSessionID = nil
     }
 
     private func waitForHealthyEngine(client: DiagnosticClient) async throws {
