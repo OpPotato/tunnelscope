@@ -14,17 +14,58 @@ func TestProbeName(t *testing.T) {
 	}
 }
 
-func TestProbeRun(t *testing.T) {
+func TestProbeRunRequiresCollector(t *testing.T) {
 	p := NewProbe("http://127.0.0.1:9000/test.html")
-	ctx := context.Background()
-	evidence, err := p.Run(ctx)
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
+	result := p.Run(context.Background())
+	if result.Status != types.ResultFailed {
+		t.Fatalf("status = %q, want failed", result.Status)
 	}
-	if evidence.ProbeType != types.ProbeWebRTC {
-		t.Errorf("expected probe type %s, got %s", types.ProbeWebRTC, evidence.ProbeType)
+	if result.Error == "" {
+		t.Fatal("expected missing collector error")
 	}
-	if evidence.Data["test_page_url"] != "http://127.0.0.1:9000/test.html" {
-		t.Errorf("expected test page URL, got %v", evidence.Data["test_page_url"])
+}
+
+func TestParseCandidateTypeAndIP(t *testing.T) {
+	raw := "candidate:842163049 1 udp 1677729535 203.0.113.77 53821 typ srflx raddr 10.0.0.5 rport 53821 generation 0 ufrag abc network-cost 999"
+	c := parseICECandidate(raw)
+	if c.Type != "srflx" {
+		t.Fatalf("type = %q, want srflx", c.Type)
+	}
+	if c.IP != "203.0.113.77" {
+		t.Fatalf("ip = %q, want 203.0.113.77", c.IP)
+	}
+	if c.IPClass != "public" {
+		t.Fatalf("ip class = %q, want public", c.IPClass)
+	}
+}
+
+type fakeWebRTCCollector struct {
+	signals map[string]interface{}
+}
+
+func (c fakeWebRTCCollector) CollectSignals(ctx context.Context, url string) (map[string]interface{}, error) {
+	return c.signals, nil
+}
+
+func TestWebRTCProbeEmitsICEEvidence(t *testing.T) {
+	collector := fakeWebRTCCollector{signals: map[string]interface{}{
+		"webrtc": map[string]interface{}{
+			"iceCandidates": []interface{}{
+				map[string]interface{}{"candidate": "candidate:1 1 udp 1 203.0.113.77 10000 typ srflx"},
+			},
+		},
+	}}
+	p := NewProbe("http://127.0.0.1:9000/test.html", WithWebRTCCollector(collector))
+	result := p.Run(context.Background())
+	if result.Status != types.ResultCompleted {
+		t.Fatalf("status = %q error=%q", result.Status, result.Error)
+	}
+	ev := result.Evidence[0]
+	if ev.Source != types.SourceChrome || ev.Subject != types.SubjectWebRTCICE {
+		t.Fatalf("source/subject = %q/%q", ev.Source, ev.Subject)
+	}
+	candidates, ok := ev.Data["candidates"].([]ICECandidate)
+	if !ok || len(candidates) != 1 {
+		t.Fatalf("expected parsed candidates, got %#v", ev.Data["candidates"])
 	}
 }

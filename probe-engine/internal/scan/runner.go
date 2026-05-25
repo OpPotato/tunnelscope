@@ -17,6 +17,7 @@ import (
 	"github.com/tunnelscope/probe-engine/internal/probes/ip"
 	"github.com/tunnelscope/probe-engine/internal/probes/quic"
 	"github.com/tunnelscope/probe-engine/internal/probes/route"
+	"github.com/tunnelscope/probe-engine/internal/probes/webrtc"
 	"github.com/tunnelscope/probe-engine/internal/report"
 	"github.com/tunnelscope/probe-engine/internal/scheduler"
 	"github.com/tunnelscope/probe-engine/pkg/types"
@@ -30,6 +31,10 @@ type browserProbeSetupFunc func(context.Context, types.ScanConfig) (Probe, error
 type browserProbeSetupResult struct {
 	probe Probe
 	err   error
+}
+type chromeBackedProbeSetupResult struct {
+	probes []Probe
+	err    error
 }
 
 type cleanupProbe interface {
@@ -148,8 +153,10 @@ func defaultProbeFactory(ctx context.Context, config types.ScanConfig, emit func
 		quic.NewProbe(),
 	}
 
-	if config.IncludeBrowserTests && scanProbeSelected(types.ProbeBrowser, config.Probes) {
-		probes = append(probes, newDefaultBrowserProbe(ctx, config))
+	includeBrowser := config.IncludeBrowserTests && scanProbeSelected(types.ProbeBrowser, config.Probes)
+	includeWebRTC := config.IncludeWebRTCTests && scanProbeSelected(types.ProbeWebRTC, config.Probes)
+	if includeBrowser || includeWebRTC {
+		probes = append(probes, newDefaultChromeBackedProbes(ctx, config, includeBrowser, includeWebRTC)...)
 	}
 
 	return probes
@@ -204,6 +211,47 @@ func newDefaultBrowserProbe(ctx context.Context, config types.ScanConfig) Probe 
 	}
 }
 
+func newDefaultChromeBackedProbes(
+	ctx context.Context,
+	config types.ScanConfig,
+	includeBrowser bool,
+	includeWebRTC bool,
+) []Probe {
+	setupCtx, cancel := context.WithTimeout(ctx, browserSetupTimeout(config))
+	defer cancel()
+	if err := setupCtx.Err(); err != nil {
+		return chromeSetupFailureProbes(includeBrowser, includeWebRTC, err)
+	}
+
+	resultCh := make(chan chromeBackedProbeSetupResult, 1)
+	go func() {
+		probes, err := setupRealChromeBackedProbes(setupCtx, config, includeBrowser, includeWebRTC)
+		resultCh <- chromeBackedProbeSetupResult{probes: probes, err: err}
+	}()
+
+	select {
+	case result := <-resultCh:
+		if result.err != nil {
+			return chromeSetupFailureProbes(includeBrowser, includeWebRTC, result.err)
+		}
+		return result.probes
+	case <-setupCtx.Done():
+		go cleanupLateChromeBackedSetup(resultCh)
+		return chromeSetupFailureProbes(includeBrowser, includeWebRTC, setupCtx.Err())
+	}
+}
+
+func chromeSetupFailureProbes(includeBrowser bool, includeWebRTC bool, err error) []Probe {
+	probes := make([]Probe, 0, 2)
+	if includeBrowser {
+		probes = append(probes, setupFailureProbe{probeType: types.ProbeBrowser, err: err})
+	}
+	if includeWebRTC {
+		probes = append(probes, setupFailureProbe{probeType: types.ProbeWebRTC, err: err})
+	}
+	return probes
+}
+
 func browserSetupTimeout(config types.ScanConfig) time.Duration {
 	if config.ProbeTimeout > 0 {
 		return config.ProbeTimeout
@@ -218,7 +266,30 @@ func cleanupLateBrowserSetup(resultCh <-chan browserProbeSetupResult) {
 	}
 }
 
+func cleanupLateChromeBackedSetup(resultCh <-chan chromeBackedProbeSetupResult) {
+	result := <-resultCh
+	if result.err == nil && len(result.probes) > 0 {
+		cleanupProbes(result.probes)
+	}
+}
+
 func setupRealBrowserProbe(ctx context.Context, config types.ScanConfig) (Probe, error) {
+	probes, err := setupRealChromeBackedProbes(ctx, config, true, false)
+	if err != nil {
+		return nil, err
+	}
+	if len(probes) == 0 {
+		return nil, fmt.Errorf("browser probe not configured")
+	}
+	return probes[0], nil
+}
+
+func setupRealChromeBackedProbes(
+	ctx context.Context,
+	config types.ScanConfig,
+	includeBrowser bool,
+	includeWebRTC bool,
+) ([]Probe, error) {
 	staticDir, err := findStaticDir()
 	if err != nil {
 		return nil, err
@@ -246,13 +317,31 @@ func setupRealBrowserProbe(ctx context.Context, config types.ScanConfig) (Probe,
 	}
 
 	testURL := strings.TrimRight(serverURL, "/") + "/test.html"
-	return cleanupProbeWrapper{
-		Probe: browser.NewProbe(testURL, browser.WithSignalCollector(manager)),
-		cleanup: func(ctx context.Context) {
+	cleanupOnce := &sync.Once{}
+	cleanup := func(ctx context.Context) {
+		cleanupOnce.Do(func() {
 			manager.Shutdown()
 			_ = server.Stop(ctx)
-		},
-	}, nil
+		})
+	}
+	probes := make([]Probe, 0, 2)
+	if includeBrowser {
+		probes = append(probes, cleanupProbeWrapper{
+			Probe:   browser.NewProbe(testURL, browser.WithSignalCollector(manager)),
+			cleanup: cleanup,
+		})
+	}
+	if includeWebRTC {
+		probes = append(probes, cleanupProbeWrapper{
+			Probe:   webrtc.NewProbe(testURL, webrtc.WithWebRTCCollector(manager)),
+			cleanup: cleanup,
+		})
+	}
+	if len(probes) == 0 {
+		cleanupBrowserSetup(server, manager)
+		return nil, fmt.Errorf("no chrome-backed probes requested")
+	}
+	return probes, nil
 }
 
 func cleanupBrowserSetup(server *httpserver.Server, manager *playwrightmanager.Manager) {

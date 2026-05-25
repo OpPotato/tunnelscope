@@ -148,22 +148,27 @@ func (m *Manager) CollectSignals(ctx context.Context, url string) (map[string]in
 		return nil, err
 	}
 
-	raw, err := page.Evaluate(`(() => ({
-  userAgent: navigator.userAgent,
-  language: navigator.language,
-  languages: Array.from(navigator.languages || []),
-  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-  platform: navigator.platform,
-  screen: { width: screen.width, height: screen.height, colorDepth: screen.colorDepth, pixelRatio: window.devicePixelRatio },
-  webgl: (() => {
-    const canvas = document.createElement('canvas');
-    const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
-    if (!gl) return null;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    if (!ext) return null;
-    return { vendor: gl.getParameter(ext.UNMASKED_VENDOR_WEBGL), renderer: gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) };
-  })()
-}))`)
+	raw, err := page.Evaluate(`(async () => {
+  if (typeof collectSignals === 'function') {
+    return await collectSignals();
+  }
+  return {
+    userAgent: navigator.userAgent,
+    language: navigator.language,
+    languages: Array.from(navigator.languages || []),
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    platform: navigator.platform,
+    screen: { width: screen.width, height: screen.height, colorDepth: screen.colorDepth, pixelRatio: window.devicePixelRatio },
+    webgl: (() => {
+      const canvas = document.createElement('canvas');
+      const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+      if (!gl) return null;
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      if (!ext) return null;
+      return { vendor: gl.getParameter(ext.UNMASKED_VENDOR_WEBGL), renderer: gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) };
+    })()
+  };
+})()`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to evaluate browser signals: %w", err)
 	}
