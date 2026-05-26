@@ -54,6 +54,16 @@ func TestShutdownRemovesUserDataDir(t *testing.T) {
 	}
 }
 
+func TestChromeLaunchOptionsDoNotPassUserDataDirArg(t *testing.T) {
+	options := chromeLaunchOptions("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", true, 5000)
+
+	for _, arg := range options.Args {
+		if strings.HasPrefix(arg, "--user-data-dir=") {
+			t.Fatalf("launch args must not include --user-data-dir: %v", options.Args)
+		}
+	}
+}
+
 func TestOperationTimeoutUsesContextDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()

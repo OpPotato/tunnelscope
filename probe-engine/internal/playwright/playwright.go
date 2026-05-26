@@ -91,34 +91,29 @@ func (m *Manager) LaunchBrowser(ctx context.Context, headless bool) (playwright.
 		return nil, err
 	}
 
-	userDataDir, err := os.MkdirTemp("", "tunnelscope-chrome-*")
+	browser, err := m.pw.Chromium.Launch(chromeLaunchOptions(
+		m.ChromePath,
+		headless,
+		operationTimeoutMillis(ctx, defaultOperationTimeout),
+	))
 	if err != nil {
-		return nil, fmt.Errorf("failed to create temp dir: %w", err)
-	}
-	m.userDataDir = userDataDir
-
-	browser, err := m.pw.Chromium.Launch(playwright.BrowserTypeLaunchOptions{
-		Headless:       playwright.Bool(headless),
-		ExecutablePath: playwright.String(m.ChromePath),
-		Timeout:        playwright.Float(operationTimeoutMillis(ctx, defaultOperationTimeout)),
-		Args: []string{
-			fmt.Sprintf("--user-data-dir=%s", userDataDir),
-		},
-	})
-	if err != nil {
-		_ = os.RemoveAll(userDataDir)
-		m.userDataDir = ""
 		return nil, fmt.Errorf("failed to launch browser: %w", err)
 	}
 	m.browser = browser
 	if err := ctx.Err(); err != nil {
 		_ = browser.Close()
 		m.browser = nil
-		_ = os.RemoveAll(userDataDir)
-		m.userDataDir = ""
 		return nil, err
 	}
 	return browser, nil
+}
+
+func chromeLaunchOptions(chromePath string, headless bool, timeoutMillis float64) playwright.BrowserTypeLaunchOptions {
+	return playwright.BrowserTypeLaunchOptions{
+		Headless:       playwright.Bool(headless),
+		ExecutablePath: playwright.String(chromePath),
+		Timeout:        playwright.Float(timeoutMillis),
+	}
 }
 
 func (m *Manager) CollectSignals(ctx context.Context, url string) (map[string]interface{}, error) {
