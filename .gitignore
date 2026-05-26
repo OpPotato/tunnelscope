@@ -1,5 +1,6 @@
 .build/
 build/probe-engine
+build/static/
 build/TunnelScope.app/
 TunnelScopeApp/.build/
 *.xcodeproj/
