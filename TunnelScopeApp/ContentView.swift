@@ -17,7 +17,7 @@ struct SidebarView: View {
 
     var body: some View {
         List {
-            NavigationLink(destination: ScanView(viewModel: viewModel)) {
+            NavigationLink(destination: ScanFlowView(viewModel: viewModel)) {
                 Label("Scan", systemImage: "antenna.radiowaves.left.and.right")
             }
 
@@ -32,6 +32,14 @@ struct SidebarView: View {
 }
 
 struct MainContentView: View {
+    @ObservedObject var viewModel: ScanViewModel
+
+    var body: some View {
+        ScanFlowView(viewModel: viewModel)
+    }
+}
+
+struct ScanFlowView: View {
     @ObservedObject var viewModel: ScanViewModel
 
     var body: some View {
