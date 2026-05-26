@@ -12,6 +12,10 @@ The default DNS leak provider is `ip-api` EDNS. TunnelScope requests a nonce hos
 
 The free `ip-api` endpoint uses HTTP, disallows commercial use, and has no production SLA. Disable external providers for local-only heuristic mode.
 
+## WebRTC STUN Providers
+
+Chrome WebRTC tests may contact Google's public STUN server at `stun:stun.l.google.com:19302` to collect ICE candidates. WebRTC tests are enabled separately from IP/DNS external diagnostic providers, so this STUN request may occur even when IP and DNS external providers are disabled. Disable WebRTC tests to avoid the Google STUN request.
+
 ## Local-Only Mode
 
-When external providers are disabled, TunnelScope uses local resolver, route, and interface information. Local-only DNS results are lower confidence and are reported as suspected local heuristics, not confirmed external DNS observations.
+When IP and DNS external providers are disabled, TunnelScope uses local resolver, route, and interface information for those checks. Local-only DNS results are lower confidence and are reported as suspected local heuristics, not confirmed external DNS observations. WebRTC STUN is controlled separately by disabling WebRTC tests.

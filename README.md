@@ -19,7 +19,7 @@ TunnelScope cannot definitively explain YouTube, Google, or other provider accou
 - **QUIC/HTTP3 path signals** — UDP connectivity and path/interface correlation
 - **Browser fingerprint mismatches** — Chrome-visible locale, timezone, screen, language, and related metadata
 
-TunnelScope is local-first. Some probes call configured external diagnostic providers, such as IP and DNS observation providers, when those probes are enabled. External providers can be disabled for lower-confidence local-only heuristics.
+TunnelScope is local-first. Some probes call configured external diagnostic providers, such as IP and DNS observation providers, when those probes are enabled. External providers can be disabled for lower-confidence local-only heuristics. Chrome WebRTC tests may contact Google STUN separately when WebRTC tests are enabled.
 
 ---
 
@@ -53,7 +53,7 @@ TunnelScope is local-first. Some probes call configured external diagnostic prov
 └─────────────────────────────┘
 ```
 
-- **Frontend:** SwiftUI macOS app (macOS 11+)
+- **Frontend:** SwiftUI macOS app (macOS 15+)
 - **Backend:** Go subprocess handling diagnostics
 - **Communication:** gRPC over Unix domain socket
 - **Browser automation:** Playwright driving installed Chrome
@@ -77,7 +77,7 @@ TunnelScope is local-first. Some probes call configured external diagnostic prov
 | Probe | What it checks |
 |-------|----------------|
 | **Browser (Chrome)** | Playwright-launched Chrome runs JavaScript fingerprinting: user-agent, timezone, screen resolution, language |
-| **WebRTC (Chrome)** | ICE candidate collection via `RTCPeerConnection`, STUN server reflexive IP detection |
+| **WebRTC (Chrome)** | ICE candidate collection via `RTCPeerConnection`, using Google STUN (`stun:stun.l.google.com:19302`) when WebRTC tests are enabled |
 | **WKWebView** | Scaffolded/future local WebKit path for cross-browser comparison; not the tested v1 target |
 
 ### Correlation & Reporting
@@ -93,7 +93,7 @@ TunnelScope is local-first. Some probes call configured external diagnostic prov
 
 ### Prerequisites
 
-- macOS 11+ (build host and target)
+- macOS 15+ (build host and target; matches `TunnelScopeApp/Package.swift`)
 - Go 1.23+
 - Xcode command line tools with SwiftPM/SwiftUI support
 - Google Chrome installed for v1 browser/WebRTC probes
@@ -193,7 +193,8 @@ TunnelScope is local-first. Some probes call configured external diagnostic prov
 
 - **External IP providers:** the IP probe may call `ipinfo.io` and `ip-api.com` to observe the public IP, ASN, organization, and geolocation visible from this machine.
 - **DNS leak providers:** the default DNS leak provider is `ip-api` EDNS. TunnelScope requests a nonce hostname under `edns.ip-api.com` so the provider can report which recursive resolver handled the lookup.
-- **Local-only mode:** when external providers are disabled, TunnelScope uses local resolver, route, and interface information. Local-only DNS results are lower confidence and reported as suspected local heuristics, not confirmed external DNS observations.
+- **Local-only mode:** when IP and DNS external providers are disabled, TunnelScope uses local resolver, route, and interface information for those checks. Local-only DNS results are lower confidence and reported as suspected local heuristics, not confirmed external DNS observations.
+- **WebRTC STUN:** Chrome WebRTC tests may contact Google's public STUN server at `stun:stun.l.google.com:19302` to collect ICE candidates. WebRTC tests are enabled separately from IP/DNS external diagnostic providers, so this STUN request may occur even when IP and DNS external providers are disabled. Disable WebRTC tests to avoid the Google STUN request.
 - **No persistent storage:** each scan is independent; reports are transient unless you explicitly save/share them.
 - **No content access:** TunnelScope does not attempt to bypass geo-restrictions or access streaming service content. It only collects diagnostic network and browser metadata.
 

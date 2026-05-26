@@ -14,9 +14,11 @@ rm -rf "$APP_DIR"
 mkdir -p "$MACOS" "$RESOURCES/static"
 cp "$PROJECT_ROOT/TunnelScopeApp/.build/release/TunnelScope" "$MACOS/TunnelScope"
 cp "$PROJECT_ROOT/build/probe-engine" "$RESOURCES/probe-engine"
-if [ -d "$PROJECT_ROOT/build/static" ]; then
-  cp -R "$PROJECT_ROOT/build/static/"* "$RESOURCES/static/" 2>/dev/null || true
+if [ ! -f "$PROJECT_ROOT/build/static/test.html" ]; then
+  echo "Required static asset missing: $PROJECT_ROOT/build/static/test.html" >&2
+  exit 1
 fi
+cp -R "$PROJECT_ROOT/build/static/." "$RESOURCES/static/"
 
 cat > "$CONTENTS/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
