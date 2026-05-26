@@ -23,13 +23,18 @@ let package = Package(
                 .product(name: "SwiftProtobuf", package: "swift-protobuf"),
             ],
             path: ".",
-            exclude: ["Package.swift"],
+            exclude: ["Package.swift", "Tests"],
             swiftSettings: [
                 .enableExperimentalFeature("StrictConcurrency"),
             ],
             plugins: [
                 .plugin(name: "GRPCProtobufGenerator", package: "grpc-swift-protobuf"),
             ]
+        ),
+        .testTarget(
+            name: "TunnelScopeTests",
+            dependencies: ["TunnelScope"],
+            path: "Tests/TunnelScopeTests"
         ),
     ]
 )

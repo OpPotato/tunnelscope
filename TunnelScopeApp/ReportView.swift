@@ -9,6 +9,11 @@ struct ReportView: View {
             VStack(alignment: .leading, spacing: 16) {
                 SummaryCard(summary: report.summary)
 
+                let observedLocation = ObservedLocationModel(report: report)
+                if observedLocation.hasAnySignal {
+                    ObservedLocationCard(location: observedLocation)
+                }
+
                 Text("Findings")
                     .font(.title2)
                     .fontWeight(.bold)
@@ -61,6 +66,62 @@ struct ReportView: View {
             .padding()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+
+struct ObservedLocationCard: View {
+    let location: ObservedLocationModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Observed Location")
+                .font(.title3)
+                .fontWeight(.bold)
+
+            if let apparentLocation = location.apparentLocation {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Appears as")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Text(apparentLocation)
+                        .font(.headline)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                ObservedLocationRow(title: "Public IP", value: location.publicIP)
+                ObservedLocationRow(title: "Network", value: location.network)
+                ObservedLocationRow(title: "Hostname", value: location.hostname)
+                ObservedLocationRow(title: "DNS resolver", value: location.dnsResolver)
+                ObservedLocationRow(title: "Browser", value: location.browserContext)
+                ObservedLocationRow(title: "WebRTC", value: location.webRTCStatus)
+                ObservedLocationRow(title: "Tunnel hint", value: location.tunnelHint)
+            }
+        }
+        .padding()
+        .background(Color.blue.opacity(0.06))
+        .cornerRadius(8)
+    }
+}
+
+struct ObservedLocationRow: View {
+    let title: String
+    let value: String?
+
+    var body: some View {
+        if let value, !value.isEmpty {
+            HStack(alignment: .top) {
+                Text(title)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .frame(width: 92, alignment: .leading)
+                Text(value)
+                    .font(.caption)
+                    .textSelection(.enabled)
+                Spacer()
+            }
+        }
     }
 }
 
