@@ -94,9 +94,17 @@ TunnelScope is local-first. Some probes call configured external diagnostic prov
 ### Prerequisites
 
 - macOS 15+ (build host and target; matches `TunnelScopeApp/Package.swift`)
-- Go 1.23+
+- Go 1.25+ (matches `probe-engine/go.mod`)
 - Xcode command line tools with SwiftPM/SwiftUI support
 - Google Chrome installed for v1 browser/WebRTC probes
+- Playwright Go driver v1.57.0 installed for Chrome probes:
+
+  ```bash
+  cd probe-engine
+  go run github.com/playwright-community/playwright-go/cmd/playwright@v0.5700.1 install
+  ```
+
+Chrome/browser probes are optional at runtime; network-only scans still work without Chrome/Playwright.
 
 ### Developer flow
 
@@ -140,7 +148,15 @@ This builds the Go probe engine, builds the Swift app in release mode, and creat
 - `build/TunnelScope.app/Contents/MacOS/TunnelScope`
 - `build/TunnelScope.app/Contents/Resources/probe-engine`
 - `build/TunnelScope.app/Contents/Resources/static/`
+- `build/TunnelScope.app/Contents/Resources/TunnelScope.icns`
 - `build/TunnelScope.app/Contents/Info.plist`
+
+The committed app icon lives at `assets/app-icon/TunnelScope.icns`; packaging fails clearly if it is missing. To regenerate it:
+
+```bash
+python3 -m pip install pillow numpy
+python3 scripts/generate-app-icon.py
+```
 
 The package script intentionally stops at an unsigned local app bundle. For distribution, sign and notarize with your own Developer ID, for example:
 
@@ -164,6 +180,8 @@ Create the zip for notarization with a tool that preserves the app bundle metada
 - `com.apple.security.network.client` — outbound probes
 - `com.apple.security.network.server` — local diagnostic HTTP server
 - `com.apple.security.cs.allow-jit` — required by browser automation/runtime components
+
+The local package script does not codesign by default. Unsigned/ad-hoc local builds may trigger macOS Privacy & Security warnings, especially when Chrome tests launch/control an installed Chrome executable through Playwright.
 
 ---
 
@@ -195,6 +213,7 @@ TunnelScope is local-first. Some probes call configured external diagnostic prov
 - **DNS leak providers:** the default DNS leak provider is `ip-api` EDNS. TunnelScope requests a nonce hostname under `edns.ip-api.com` so the provider can report which recursive resolver handled the lookup.
 - **Local-only mode:** when IP and DNS external providers are disabled, TunnelScope uses local resolver, route, and interface information for those checks. Local-only DNS results are lower confidence and reported as suspected local heuristics, not confirmed external DNS observations.
 - **WebRTC STUN:** Chrome WebRTC tests may contact Google's public STUN server at `stun:stun.l.google.com:19302` to collect ICE candidates. WebRTC tests are enabled separately from IP/DNS external diagnostic providers, so this STUN request may occur even when IP and DNS external providers are disabled. Disable WebRTC tests to avoid the Google STUN request.
+- **Chrome automation:** browser and WebRTC probes launch an installed Google Chrome executable through Playwright with an isolated temporary profile. macOS may show automation/App Management privacy prompts for unsigned local builds.
 - **No persistent storage:** each scan is independent; reports are transient unless you explicitly save/share them.
 - **No content access:** TunnelScope does not attempt to bypass geo-restrictions or access streaming service content. It only collects diagnostic network and browser metadata.
 
@@ -204,14 +223,15 @@ See [TunnelScope Provider Privacy Notes](docs/provider-privacy.md) for provider-
 
 ## License
 
-MIT License. See `LICENSE` (if present) or the design doc for attribution.
+MIT License. See [LICENSE](LICENSE).
 
 ---
 
 ## Contributing
 
-- Architecture and design decisions: [docs/superpowers/specs/2026-05-25-vpn-leak-detector-design.md](docs/superpowers/specs/2026-05-25-vpn-leak-detector-design.md)
-- Implementation plan and task tracking: [docs/superpowers/plans/2026-05-25-vpn-leak-detector-plan.md](docs/superpowers/plans/2026-05-25-vpn-leak-detector-plan.md)
+- Current v1 architecture/design: [docs/superpowers/specs/2026-05-25-architecture-aligned-v1-remediation-design.md](docs/superpowers/specs/2026-05-25-architecture-aligned-v1-remediation-design.md)
+- Original design notes: [docs/superpowers/specs/2026-05-25-vpn-leak-detector-design.md](docs/superpowers/specs/2026-05-25-vpn-leak-detector-design.md)
+- Implementation plans/task notes live under [docs/superpowers/plans/](docs/superpowers/plans/).
 
 ---
 
