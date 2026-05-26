@@ -175,6 +175,30 @@ func TestIPAPIProviderBaseURLUsesGeneratedEDNSHostByDefault(t *testing.T) {
 	}
 }
 
+func TestLocalProviderDoesNotQueryPublicResolversByDefault(t *testing.T) {
+	called := false
+	provider := NewLocalProvider(
+		WithLocalResolverDiscovery(func(context.Context) ([]string, error) {
+			return []string{"192.168.1.1"}, nil
+		}),
+		WithLocalPublicResolverQuery(func(context.Context, string) []map[string]interface{} {
+			called = true
+			return []map[string]interface{}{{"resolver": "8.8.8.8:53"}}
+		}),
+	)
+
+	obs, err := provider.Observe(context.Background())
+	if err != nil {
+		t.Fatalf("observe: %v", err)
+	}
+	if called {
+		t.Fatal("local provider must not query public resolvers by default")
+	}
+	if _, ok := obs.Raw["public_resolver_results"]; ok {
+		t.Fatalf("raw observation includes public resolver results: %#v", obs.Raw)
+	}
+}
+
 func TestLocalProviderNoResolverIPsReturnsUnavailable(t *testing.T) {
 	provider := NewLocalProvider(
 		WithLocalResolverDiscovery(func(context.Context) ([]string, error) { return nil, nil }),

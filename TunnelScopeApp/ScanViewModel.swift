@@ -148,7 +148,7 @@ final class ScanViewModel: ObservableObject {
         config.probeTimeoutSeconds = 10
         config.totalTimeoutSeconds = 60
         config.externalProvidersEnabled = externalProvidersEnabled
-        config.localFallbackEnabled = !externalProvidersEnabled
+        config.localFallbackEnabled = true
         config.includeBrowserTests = includeBrowserTests
         config.includeWebrtcTests = includeWebRTCTests
         config.dnsProvider = dnsProvider

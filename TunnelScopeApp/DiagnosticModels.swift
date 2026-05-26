@@ -36,6 +36,8 @@ struct EvidenceModel: Identifiable, Codable {
     let observationLevel: String
     let subject: String
     let summary: String
+    let dataJSON: String
+    let metadata: [String: String]
 }
 
 typealias DiagnosticReport = DiagnosticReportModel
@@ -159,5 +161,7 @@ extension EvidenceModel {
         self.observationLevel = proto.observationLevel
         self.subject = proto.subject
         self.summary = proto.summary
+        self.dataJSON = proto.dataJson
+        self.metadata = proto.metadata
     }
 }

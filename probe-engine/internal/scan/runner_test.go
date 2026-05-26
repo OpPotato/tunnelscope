@@ -64,6 +64,22 @@ func TestRunnerEmitsStartedAndCompletedReport(t *testing.T) {
 	}
 }
 
+func TestRunnerRawJSONIncludesFinalProbeResults(t *testing.T) {
+	runner := NewRunner(WithProbeFactory(func(config types.ScanConfig, emit func(types.ScanEvent)) []Probe {
+		return []Probe{runnerFakeProbe{name: types.ProbeDNS}}
+	}))
+
+	report, err := runner.Run(context.Background(), types.ScanConfig{}, nil)
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	for _, want := range []string{"probe_results", "observed_signals", "ev-dns"} {
+		if !strings.Contains(report.RawJSON, want) {
+			t.Fatalf("raw JSON missing %q: %s", want, report.RawJSON)
+		}
+	}
+}
+
 type runnerBlockingProbe struct {
 	name  types.ProbeType
 	delay time.Duration

@@ -1,6 +1,7 @@
 package report
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/tunnelscope/probe-engine/pkg/types"
@@ -41,6 +42,31 @@ func TestBuildReportIncludesObservedSignalsAndLimitations(t *testing.T) {
 	}
 	if len(r.Limitations) == 0 {
 		t.Fatal("expected limitation for not-tested evidence")
+	}
+}
+
+func TestBuildReportRawJSONIncludesFullEvidenceAndProbeResults(t *testing.T) {
+	evidence := []types.Evidence{{
+		ID:               "ev-full",
+		ProbeType:        types.ProbeDNS,
+		Source:           types.SourceIPAPI,
+		ObservationLevel: types.ObservationConfirmedExternal,
+		Subject:          types.SubjectDNSResolver,
+		Summary:          "resolver observed",
+		Data:             map[string]interface{}{"resolver_ips": []string{"8.8.8.8"}},
+		Metadata:         map[string]string{"provider": "ip-api"},
+	}}
+	r := BuildReport(types.ScanConfig{}, evidence, nil)
+	r.ProbeResults = []types.ProbeResult{{ProbeType: types.ProbeDNS, Status: types.ResultCompleted, Evidence: evidence}}
+	RefreshRawJSON(r)
+
+	if r.RawJSON == "" {
+		t.Fatal("expected raw JSON")
+	}
+	for _, want := range []string{"probe_results", "evidence", "resolver_ips", "metadata", "observed_signals"} {
+		if !strings.Contains(r.RawJSON, want) {
+			t.Fatalf("raw JSON missing %q: %s", want, r.RawJSON)
+		}
 	}
 }
 

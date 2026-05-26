@@ -17,9 +17,9 @@ final class ProbeEngineManager {
             let fromSource = projectRoot.appendingPathComponent("build/probe-engine").path
 
             let candidates = [
+                Bundle.main.path(forResource: "probe-engine", ofType: nil),
                 fromSource,
                 "../../build/probe-engine",
-                Bundle.main.path(forResource: "probe-engine", ofType: nil),
             ]
 
             for candidate in candidates {

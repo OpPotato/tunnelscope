@@ -15,6 +15,7 @@ type publicResolverQueryFunc func(context.Context, string) []map[string]interfac
 type LocalProvider struct {
 	discoverResolvers    resolverDiscoveryFunc
 	queryPublicResolvers publicResolverQueryFunc
+	queryPublicEnabled   bool
 }
 
 type LocalProviderOption func(*LocalProvider)
@@ -43,15 +44,22 @@ func WithLocalPublicResolverQuery(query publicResolverQueryFunc) LocalProviderOp
 	}
 }
 
+func WithLocalPublicResolverQueryEnabled(enabled bool) LocalProviderOption {
+	return func(p *LocalProvider) {
+		p.queryPublicEnabled = enabled
+	}
+}
+
 func (p *LocalProvider) Name() string { return localProviderName }
 
 func (p *LocalProvider) Observe(ctx context.Context) (*DNSLeakObservation, error) {
 	resolverIPs, resolverErr := p.discoverResolvers(ctx)
-	publicResults := p.queryPublicResolvers(ctx, "example.com")
 
 	raw := map[string]interface{}{
-		"system_resolvers":        resolverIPs,
-		"public_resolver_results": publicResults,
+		"system_resolvers": resolverIPs,
+	}
+	if p.queryPublicEnabled && p.queryPublicResolvers != nil {
+		raw["public_resolver_results"] = p.queryPublicResolvers(ctx, "example.com")
 	}
 	if resolverErr != nil {
 		raw["system_resolver_error"] = resolverErr.Error()
@@ -70,7 +78,7 @@ func (p *LocalProvider) Observe(ctx context.Context) (*DNSLeakObservation, error
 		Raw:              raw,
 		ObservationLevel: types.ObservationSuspectedLocal,
 		Source:           types.SourceLocalHeuristic,
-		ConfidenceBasis:  "System resolver configuration and direct DNS queries provide a local heuristic only.",
+		ConfidenceBasis:  "System resolver configuration provides a local heuristic only.",
 		Caveats:          []string{"Local resolver configuration may show a stub or router rather than the externally visible recursive resolver."},
 	}, nil
 }

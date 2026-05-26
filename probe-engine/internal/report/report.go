@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -19,7 +20,21 @@ func BuildReport(config types.ScanConfig, evidence []types.Evidence, findings []
 	}
 
 	report.Summary = generateSummary(findings)
+	RefreshRawJSON(report)
 	return report
+}
+
+func RefreshRawJSON(report *types.DiagnosticReport) {
+	if report == nil {
+		return
+	}
+	report.RawJSON = ""
+	raw, err := json.Marshal(report)
+	if err != nil {
+		report.RawJSON = fmt.Sprintf(`{"error":"failed to encode diagnostic report","detail":%q}`, err.Error())
+		return
+	}
+	report.RawJSON = string(raw)
 }
 
 func generateSummary(findings []types.Finding) types.Summary {

@@ -16,7 +16,7 @@ TunnelScope cannot definitively explain YouTube, Google, or other provider accou
 - **IP leaks** — public IP, ASN, organization, and geolocation visible to diagnostic providers when enabled
 - **WebRTC leaks** — Chrome ICE candidates exposing local/public IPs
 - **Route misconfigurations** — traffic taking non-VPN paths
-- **QUIC/HTTP3 path signals** — UDP connectivity and path/interface correlation
+- **QUIC/HTTP3 connectivity** — UDP/HTTP3 reachability; path/interface correlation is reported as not tested in v1
 - **Browser fingerprint mismatches** — Chrome-visible locale, timezone, screen, language, and related metadata
 
 TunnelScope is local-first. Some probes call configured external diagnostic providers, such as IP and DNS observation providers, when those probes are enabled. External providers can be disabled for lower-confidence local-only heuristics. Chrome WebRTC tests may contact Google STUN separately when WebRTC tests are enabled.
@@ -70,7 +70,7 @@ TunnelScope is local-first. Some probes call configured external diagnostic prov
 | **DNS** | System resolver discovery (`scutil --dns`), local resolver heuristics, and optional external EDNS observation |
 | **IP** | Public IP, geolocation, ASN, and organization via configured providers such as `ipinfo.io` / `ip-api.com` |
 | **Route** | Interface enumeration, VPN tunnel detection (`utun`/`tun`/`tap`), routing table parsing |
-| **QUIC** | HTTP/3 connectivity to known endpoints, path/interface correlation |
+| **QUIC** | HTTP/3 connectivity to known endpoints; path/interface correlation is scaffolded and reported as not tested in v1 |
 
 ### Browser & WebRTC Layer
 
@@ -83,8 +83,8 @@ TunnelScope is local-first. Some probes call configured external diagnostic prov
 ### Correlation & Reporting
 
 - **Evidence-first:** each probe produces raw `Evidence` before interpretation
-- **Correlation rules:** multi-signal boosting, cross-category linking
-- **Confidence scoring:** per-probe confidence (0.0–1.0), combined with weighted averaging
+- **Correlation rules:** evidence-driven leak and mismatch findings, without placeholder findings for untested surfaces
+- **Confidence scoring:** per-finding confidence derived from the supporting evidence; untested or local-only heuristics are labeled explicitly
 - **Risk summary:** overall risk level (low / medium / high / critical) based on leak and mismatch counts
 
 ---

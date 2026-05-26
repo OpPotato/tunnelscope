@@ -18,7 +18,7 @@ import (
 	"github.com/tunnelscope/probe-engine/internal/probes/quic"
 	"github.com/tunnelscope/probe-engine/internal/probes/route"
 	"github.com/tunnelscope/probe-engine/internal/probes/webrtc"
-	"github.com/tunnelscope/probe-engine/internal/report"
+	reportpkg "github.com/tunnelscope/probe-engine/internal/report"
 	"github.com/tunnelscope/probe-engine/internal/scheduler"
 	"github.com/tunnelscope/probe-engine/pkg/types"
 )
@@ -133,9 +133,10 @@ func (r *Runner) Run(
 	mu.Unlock()
 
 	findings := correlation.NewEngine(nil).Correlate(collectedEvidence)
-	report := report.BuildReport(config, collectedEvidence, findings)
+	report := reportpkg.BuildReport(config, collectedEvidence, findings)
 	report.ProbeResults = collectedResults
 	report.ObservedSignals = collectedEvidence
+	reportpkg.RefreshRawJSON(report)
 
 	emit(types.ScanEvent{
 		EventType: types.EventScanCompleted,
